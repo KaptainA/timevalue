@@ -32,6 +32,7 @@
   .card { padding: 18px 20px; margin-bottom: 24px; transform: rotate(.3deg); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 16px; }
   label { display: flex; flex-direction: column; font-size: .9em; }
+  .tagbox { margin-top: 10px; }
   input, select {
     font: inherit; padding: 4px 8px; color: var(--ink); background: transparent;
     border: none; border-bottom: 2px dashed var(--ink);
@@ -58,6 +59,11 @@
   #list .cat { color: var(--muted); font-size: .85em; }
   #list .cost { font-size: 1.1em; }
   #list button { font: inherit; background: none; border: none; cursor: pointer; font-size: 1.2em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { font: inherit; font-size: .85em; padding: 1px 10px; cursor: pointer; color: var(--ink);
+    background: #fff; border: 1.5px dashed var(--ink); border-radius: 12px 4px 12px 4px; }
+  .chip.on { background: #ffe98a; border-style: solid; }
+  #list .tags { display: block; font-size: .8em; color: var(--muted); }
   .empty { color: var(--muted); }
 </style>
 </head>
@@ -74,12 +80,16 @@
 
   <section class="card sketch">
     <form id="form" class="grid" autocomplete="off"></form>
+    <label class="tagbox">Tags<input id="tagInput" placeholder="type a tag, press Enter"></label>
+    <div id="tagChips" class="chips"></div>
+    <div id="tagSuggest" class="chips"></div>
     <div class="results" aria-live="polite"><dl id="out"></dl><p id="hint" class="hint"></p></div>
     <button id="add" class="add" type="button" disabled>+ Add to my list</button>
   </section>
 
   <h2>My list</h2>
   <div class="legend"><span>lower cost per day</span><span class="bar"></span><span>higher</span></div>
+  <div id="filter" class="chips"></div>
   <ul id="list"></ul>
   <p id="empty" class="empty">Nothing yet. Add a few items to compare them. (The list clears when you close the page.)</p>
 </main>
@@ -87,35 +97,61 @@
 <script src="calc.js"></script>
 <script>
   const { money } = Calc;
-  const period = `<label>Billing period<select name="period">
-      <option value="week">Weekly</option><option value="month" selected>Monthly</option>
-      <option value="quarter">Quarterly</option><option value="year">Yearly</option></select></label>`;
+  const periodField = (sel = 'month') => `<label>Billing period<select name="period">${
+    [['week', 'Weekly'], ['month', 'Monthly'], ['quarter', 'Quarterly'], ['year', 'Yearly']]
+      .map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const nameField = (ph) => `<label>Name<input name="name" placeholder="${ph}"></label>`;
-  const numField = (name, label, extra = '') =>
-    `<label>${label}<input name="${name}" type="number" inputmode="decimal" min="0" step="any" ${extra}></label>`;
+  // scale converts what you type into dollars, e.g. cents x 0.01.
+  const numField = (name, label, extra = '', scale = 1) =>
+    `<label>${label}<input name="${name}" type="number" inputmode="decimal" min="0" step="any" data-scale="${scale}" ${extra}></label>`;
+  const peopleField = (label) => numField('people', label, 'value="1" min="1" step="1"');
+
+  const C = 0.01; // cents to dollars
+  const amountOnly = [['amount', 'Amount per bill ($)']];
+  const PRESETS = {
+    electricity: { label: 'Electricity', period: 'quarter', fields: [
+      ['dailyCharge', 'Daily supply charge (c/day)', C], ['usage', 'Usage per bill (kWh)'], ['rate', 'Usage rate (c/kWh)', C],
+      ['exported', 'Solar exported per bill (kWh, optional)'], ['feedIn', 'Feed-in rate (c/kWh, optional)', C]] },
+    gas: { label: 'Gas', period: 'quarter', fields: [
+      ['dailyCharge', 'Daily supply charge (c/day)', C], ['usage', 'Usage per bill (MJ)'], ['rate', 'Usage rate (c/MJ)', C]] },
+    water: { label: 'Water', period: 'quarter', fields: [
+      ['fixed', 'Fixed access charge per bill ($)'], ['usage', 'Usage per bill (kL)'], ['rate', 'Usage rate ($/kL)']] },
+    internet: { label: 'Internet', period: 'month', fields: amountOnly },
+    phone: { label: 'Phone', period: 'month', fields: amountOnly },
+    insurance: { label: 'Insurance', period: 'month', fields: amountOnly },
+    rates: { label: 'Council rates', period: 'quarter', fields: amountOnly },
+    rego: { label: 'Rego', period: 'year', fields: amountOnly },
+    other: { label: 'Other', period: 'month', fields: amountOnly },
+    custom: { label: 'Custom', period: 'month', fields: [
+      ['dailyCharge', 'Daily charge ($/day)'], ['fixed', 'Fixed per bill ($)'], ['usage', 'Usage per bill'], ['rate', 'Rate per unit ($)']] },
+  };
+  const presetSelect = `<label>Type of bill<select name="preset">${
+    Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('')}</select></label>`;
+  const billParts = (key) => PRESETS[key].fields.map(([n, l, s]) => numField(n, l, '', s)).join('') + periodField(PRESETS[key].period);
 
   const CATS = {
     subscription: {
-      label: 'Subscription',
-      fields: nameField('e.g. Netflix') + numField('price', 'Price ($)') + period +
-        numField('people', 'People sharing', 'value="1" min="1" step="1"') + numField('hoursPerWeek', 'Hours used per week'),
+      label: 'Subscription', tags: ['Streaming', 'Software', 'Fitness', 'Entertainment'],
+      fields: () => nameField('e.g. Netflix') + numField('price', 'Price ($)') + periodField() +
+        peopleField('People sharing') + numField('hoursPerWeek', 'Hours used per week'),
       hint: 'Enter a price',
       calc: (d) => Calc.subscription(d),
       rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
         ['Per person, per year', r.perPersonYear], ['Per hour of use', r.perHour]],
     },
     bill: {
-      label: 'Bill',
-      fields: nameField('e.g. Electricity') + numField('amount', 'Amount ($)') + period +
-        numField('people', 'People in household', 'value="1" min="1" step="1"'),
-      hint: 'Enter an amount',
-      calc: (d) => Calc.bill(d),
+      label: 'Bill', tags: ['Utilities', 'Insurance', 'Transport', 'Fitness'],
+      fields: () => nameField('e.g. Electricity') + presetSelect + `<div id="billParts" style="display:contents">${billParts('electricity')}</div>` +
+        peopleField('People in household'),
+      hint: 'Fill in the boxes above',
+      calc: (d) => Calc.bill({ ...d, credit: (Number(d.exported) || 0) * (Number(d.feedIn) || 0) }),
       rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
-        ['Per person, per day', r.perPersonDay]],
+        ['Per person, per day', r.perPersonDay],
+        ...(r.dailyChargeYear ? [['Daily charge, per year', `${money(r.dailyChargeYear)} (${Math.round(r.dailyChargeShare * 100)}%)`]] : [])],
     },
     appliance: {
-      label: 'Appliance',
-      fields: nameField('e.g. Fridge') + numField('price', 'Price ($)') +
+      label: 'Appliance', tags: ['Kitchen', 'Laundry', 'Entertainment'],
+      fields: () => nameField('e.g. Fridge') + numField('price', 'Price ($)') +
         numField('lifeYears', 'Expected life (years)') +
         `<label>How much you use it<span style="display:flex;gap:8px">
           <input name="usesPerWeek" type="number" inputmode="decimal" min="0" step="any" style="flex:1;min-width:0">
@@ -127,72 +163,107 @@
         [r.useUnit === 'hour' ? 'Per hour of use' : 'Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
     },
   };
+  const ALL_TAGS = ['Streaming', 'Software', 'Fitness', 'Utilities', 'Insurance', 'Transport', 'Kitchen', 'Laundry', 'Entertainment'];
 
-  const form = document.getElementById('form'), out = document.getElementById('out');
-  const hint = document.getElementById('hint'), addBtn = document.getElementById('add');
-  const listEl = document.getElementById('list'), emptyEl = document.getElementById('empty');
-  let cat = 'subscription', current = null;
+  const $ = (id) => document.getElementById(id);
+  const form = $('form'), out = $('out'), hint = $('hint'), addBtn = $('add');
+  const listEl = $('list'), emptyEl = $('empty'), filterEl = $('filter');
+  const tagInput = $('tagInput'), tagChips = $('tagChips'), tagSuggest = $('tagSuggest');
+  let cat = 'subscription', current = null, formTags = [], activeTag = null;
   const items = [];
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
   function setCat(c) {
     cat = c;
     document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.cat === c));
-    form.innerHTML = CATS[c].fields;
-    const today = new Date().toISOString().slice(0, 10);
+    form.innerHTML = CATS[c].fields();
     const date = form.querySelector('[type=date]');
-    if (date) date.max = today;
+    if (date) date.max = new Date().toISOString().slice(0, 10);
+    renderTags();
     update();
   }
 
-  function update() {
+  function readForm() {
     const d = Object.fromEntries(new FormData(form));
+    form.querySelectorAll('[data-scale]').forEach((i) => { if (i.value !== '') d[i.name] = Number(i.value) * Number(i.dataset.scale); });
+    return d;
+  }
+
+  function update() {
+    const d = readForm();
     const futureDate = d.boughtOn && d.boughtOn > new Date().toISOString().slice(0, 10);
     if (futureDate) d.boughtOn = '';
     current = CATS[cat].calc(d);
     out.replaceChildren();
-    if (current) {
-      for (const [k, v] of CATS[cat].rows(current)) {
-        const dt = document.createElement('dt'), dd = document.createElement('dd');
-        dt.textContent = k; dd.textContent = money(v);
-        out.append(dt, dd);
-      }
-    }
+    if (current) for (const [k, v] of CATS[cat].rows(current)) out.append(el('dt', '', k), el('dd', '', typeof v === 'string' ? v : money(v)));
     hint.textContent = futureDate ? "Date can't be in the future" : current ? '' : CATS[cat].hint;
-    current && (current.name = (d.name || '').trim() || 'Unnamed item');
+    if (current) current.name = (d.name || '').trim() || (d.preset ? PRESETS[d.preset].label : 'Unnamed item');
     addBtn.disabled = !current;
   }
 
+  // Tags on the form
+  function addTag(t) {
+    t = t.trim().replace(/,$/, '').trim();
+    if (t && !formTags.some((x) => x.toLowerCase() === t.toLowerCase())) formTags.push(t);
+    renderTags();
+  }
+  function renderTags() {
+    tagChips.replaceChildren(...formTags.map((t) => {
+      const b = el('button', 'chip on', t + ' ✕'); b.type = 'button'; b.setAttribute('aria-label', 'Remove tag ' + t);
+      b.addEventListener('click', () => { formTags = formTags.filter((x) => x !== t); renderTags(); });
+      return b;
+    }));
+    const order = [...CATS[cat].tags, ...ALL_TAGS.filter((t) => !CATS[cat].tags.includes(t)), ...Calc.allTags(items)];
+    const left = Calc.allTags(order.map((t) => ({ tags: [t] })))
+      .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      .filter((t) => !formTags.some((x) => x.toLowerCase() === t.toLowerCase()));
+    tagSuggest.replaceChildren(...left.map((t) => {
+      const b = el('button', 'chip', '+ ' + t); b.type = 'button';
+      b.addEventListener('click', () => addTag(t));
+      return b;
+    }));
+  }
+
   function render() {
-    items.sort((a, b) => a.perDay - b.perDay);
-    const pos = Calc.colourPositions(items.map((i) => i.perDay));
-    listEl.replaceChildren();
-    items.forEach((it, i) => {
-      const li = document.createElement('li');
-      li.className = 'sketch';
-      const dot = document.createElement('span');
-      dot.className = 'dot'; dot.style.background = Calc.colourFor(pos[i]);
-      const name = document.createElement('span');
-      name.className = 'name'; name.textContent = it.name + ' ';
-      const c = document.createElement('span');
-      c.className = 'cat'; c.textContent = it.cat;
-      name.append(c);
-      const cost = document.createElement('span');
-      cost.className = 'cost'; cost.textContent = money(it.perDay) + ' / day';
-      const del = document.createElement('button');
-      del.textContent = '✕'; del.setAttribute('aria-label', 'Remove ' + it.name);
-      del.addEventListener('click', () => { items.splice(items.indexOf(it), 1); render(); });
-      li.append(dot, name, cost, del);
-      listEl.append(li);
-    });
+    const tags = Calc.allTags(items);
+    if (activeTag && !tags.some((t) => t.toLowerCase() === activeTag.toLowerCase())) activeTag = null;
+    filterEl.replaceChildren(...(tags.length ? [null, ...tags] : []).map((t) => {
+      const b = el('button', 'chip' + ((t === activeTag) ? ' on' : ''), t || 'All'); b.type = 'button';
+      b.addEventListener('click', () => { activeTag = t; render(); });
+      return b;
+    }));
+    const shown = items.filter((it) => !activeTag || Calc.hasTag(it, activeTag)).sort((a, b) => a.perDay - b.perDay);
+    const pos = Calc.colourPositions(shown.map((i) => i.perDay));
+    listEl.replaceChildren(...shown.map((it, i) => {
+      const li = el('li', 'sketch');
+      const dot = el('span', 'dot'); dot.style.background = Calc.colourFor(pos[i]);
+      const name = el('span', 'name', it.name + ' ');
+      name.append(el('span', 'cat', it.cat));
+      if (it.tags.length) name.append(el('span', 'tags', it.tags.join(' · ')));
+      const del = el('button', '', '✕'); del.setAttribute('aria-label', 'Remove ' + it.name);
+      del.addEventListener('click', () => { items.splice(items.indexOf(it), 1); render(); renderTags(); });
+      li.append(dot, name, el('span', 'cost', money(it.perDay) + ' / day'), del);
+      return li;
+    }));
     emptyEl.hidden = items.length > 0;
   }
 
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setCat(b.dataset.cat)));
-  form.addEventListener('input', update);
+  form.addEventListener('input', (e) => {
+    if (e.target.name === 'preset') $('billParts').innerHTML = billParts(e.target.value);
+    update();
+  });
+  form.addEventListener('submit', (e) => e.preventDefault());
+  tagInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(tagInput.value); tagInput.value = ''; }
+  });
+  tagInput.addEventListener('blur', () => { if (tagInput.value.trim()) { addTag(tagInput.value); tagInput.value = ''; } });
   addBtn.addEventListener('click', () => {
     if (!current) return;
-    items.push({ name: current.name, cat: CATS[cat].label, perDay: current.perDay });
-    render();
+    items.push({ name: current.name, cat: CATS[cat].label, perDay: current.perDay, tags: [...formTags] });
+    formTags = [];
+    render(); renderTags();
   });
   setCat('subscription');
   render();

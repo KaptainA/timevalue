@@ -26,12 +26,27 @@
     };
   }
 
-  function bill({ amount, period, people: p }) {
-    const year = yearlyFromPrice(amount, period);
+  // Any bill: daily charge x 365 + (fixed + usage x rate - credit) x bills per year. All values in dollars.
+  function bill({ amount, period, people: p, dailyCharge, fixed, usage, rate, credit }) {
+    const z = (v) => (Number.isFinite(num(v)) ? num(v) : 0);
+    const perBill = z(amount) + z(fixed) + z(usage) * z(rate) - z(credit);
+    const daily = z(dailyCharge) * DAYS_PER_YEAR;
+    const year = daily + perBill * (PERIODS_PER_YEAR[period] || NaN);
     if (!positive(year)) return null;
     const perDay = year / DAYS_PER_YEAR;
-    return { perYear: year, perMonth: year / 12, perDay, perPersonDay: perDay / people(p) };
+    return {
+      perYear: year, perMonth: year / 12, perDay, perPersonDay: perDay / people(p),
+      dailyChargeYear: daily > 0 ? daily : null, dailyChargeShare: daily > 0 ? daily / year : null,
+    };
   }
+
+  // Unique tags across items, matched ignoring case, first spelling kept, sorted.
+  function allTags(items) {
+    const seen = new Map();
+    for (const it of items) for (const t of it.tags || []) if (!seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  }
+  const hasTag = (item, tag) => (item.tags || []).some((t) => t.toLowerCase() === tag.toLowerCase());
 
   function appliance({ price, lifeYears, usesPerWeek, boughtOn }, today = new Date()) {
     const pr = num(price), life = num(lifeYears);
@@ -75,7 +90,7 @@
     return '$' + v.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  const Calc = { subscription, bill, appliance, colourPositions, colourFor, money, PERIODS_PER_YEAR };
+  const Calc = { subscription, bill, appliance, allTags, hasTag, colourPositions, colourFor, money, PERIODS_PER_YEAR };
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   else root.Calc = Calc;
 })(this);
