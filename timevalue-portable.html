@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TimeValue</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #2b2b2b; --paper: #fbf8ef; --line: #d9e4f2; --muted: #6b6b6b; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--ink);
+    font: 20px/1.4 'Patrick Hand', 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive;
+    background: var(--paper) repeating-linear-gradient(transparent 0 31px, var(--line) 31px 32px);
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 2.6em; margin: 8px 0 0; transform: rotate(-1.5deg); }
+  .tag { margin: 0 0 20px; color: var(--muted); }
+  .sketch {
+    background: #fff; border: 2px solid var(--ink);
+    border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+    box-shadow: 3px 4px 0 rgba(0,0,0,.15);
+  }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tabs button {
+    font: inherit; padding: 6px 14px; cursor: pointer; color: var(--ink);
+    background: #fff; border: 2px solid var(--ink);
+    border-radius: 15px 225px 15px 255px / 255px 15px 225px 15px;
+  }
+  .tabs button[aria-selected="true"] { background: #ffe98a; transform: rotate(-1deg); }
+  .card { padding: 18px 20px; margin-bottom: 24px; transform: rotate(.3deg); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 16px; }
+  label { display: flex; flex-direction: column; font-size: .9em; }
+  input, select {
+    font: inherit; padding: 4px 8px; color: var(--ink); background: transparent;
+    border: none; border-bottom: 2px dashed var(--ink);
+  }
+  input:focus, select:focus { outline: 2px solid #ffd43b; }
+  .results { margin-top: 14px; padding-top: 10px; border-top: 2px dashed var(--muted); }
+  .results dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; }
+  .results dt { color: var(--muted); }
+  .results dd { margin: 0; font-size: 1.15em; }
+  .hint { color: #b4411b; }
+  .add {
+    font: inherit; margin-top: 12px; padding: 6px 16px; cursor: pointer;
+    background: #c8f0c8; border: 2px solid var(--ink);
+    border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  }
+  .add:disabled { opacity: .4; cursor: default; }
+  .legend { display: flex; align-items: center; gap: 8px; font-size: .9em; color: var(--muted); }
+  .legend .bar { flex: 1; height: 12px; border: 1.5px solid var(--ink); border-radius: 8px;
+    background: linear-gradient(90deg, hsl(220,70%,50%), hsl(290,70%,50%), hsl(360,70%,50%)); }
+  ul#list { list-style: none; padding: 0; }
+  #list li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin: 8px 0; }
+  #list .dot { width: 22px; height: 22px; border-radius: 50% 45% 55% 50%; border: 2px solid var(--ink); flex: none; }
+  #list .name { flex: 1; }
+  #list .cat { color: var(--muted); font-size: .85em; }
+  #list .cost { font-size: 1.1em; }
+  #list button { font: inherit; background: none; border: none; cursor: pointer; font-size: 1.2em; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>TimeValue</h1>
+  <p class="tag">What does it really cost you?</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" data-cat="subscription" aria-selected="true">Subscriptions</button>
+    <button role="tab" data-cat="bill" aria-selected="false">Bills &amp; services</button>
+    <button role="tab" data-cat="appliance" aria-selected="false">Appliances</button>
+  </div>
+
+  <section class="card sketch">
+    <form id="form" class="grid" autocomplete="off"></form>
+    <div class="results" aria-live="polite"><dl id="out"></dl><p id="hint" class="hint"></p></div>
+    <button id="add" class="add" type="button" disabled>+ Add to my list</button>
+  </section>
+
+  <h2>My list</h2>
+  <div class="legend"><span>lower cost per day</span><span class="bar"></span><span>higher</span></div>
+  <ul id="list"></ul>
+  <p id="empty" class="empty">Nothing yet. Add a few items to compare them. (The list clears when you close the page.)</p>
+</main>
+
+<script>
+// TimeValue formulas and colour logic. No DOM here, so it can be tested in Node.
+(function (root) {
+  const PERIODS_PER_YEAR = { week: 52, month: 12, quarter: 4, year: 1 };
+  const DAYS_PER_YEAR = 365;
+  const MS_PER_DAY = 86400000;
+
+  const num = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
+  const positive = (v) => Number.isFinite(v) && v > 0;
+  const people = (v) => (Number.isFinite(num(v)) && num(v) >= 1 ? Math.floor(num(v)) : 1);
+
+  function yearlyFromPrice(price, period) {
+    return num(price) * (PERIODS_PER_YEAR[period] || NaN);
+  }
+
+  // Each calculator returns null when the main input is missing or invalid.
+  function subscription({ price, period, people: p, hoursPerWeek }) {
+    const year = yearlyFromPrice(price, period);
+    if (!positive(year)) return null;
+    const hours = num(hoursPerWeek) * 52;
+    return {
+      perYear: year,
+      perMonth: year / 12,
+      perDay: year / DAYS_PER_YEAR,
+      perPersonYear: year / people(p),
+      perHour: positive(hours) ? year / hours : null,
+    };
+  }
+
+  function bill({ amount, period, people: p }) {
+    const year = yearlyFromPrice(amount, period);
+    if (!positive(year)) return null;
+    const perDay = year / DAYS_PER_YEAR;
+    return { perYear: year, perMonth: year / 12, perDay, perPersonDay: perDay / people(p) };
+  }
+
+  function appliance({ price, lifeYears, usesPerWeek, boughtOn }, today = new Date()) {
+    const pr = num(price), life = num(lifeYears);
+    if (!positive(pr) || !positive(life)) return null;
+    const uses = num(usesPerWeek) * 52 * life;
+    let perDaySoFar = null;
+    if (boughtOn) {
+      const days = Math.floor((startOfDay(today) - startOfDay(new Date(boughtOn))) / MS_PER_DAY);
+      if (days >= 0) perDaySoFar = pr / Math.max(1, days);
+    }
+    return {
+      perYear: pr / life,
+      perMonth: pr / life / 12,
+      perDay: pr / (life * DAYS_PER_YEAR),
+      perUse: positive(uses) ? pr / uses : null,
+      perDaySoFar,
+    };
+  }
+
+  function startOfDay(d) {
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+
+  // Position 0..1 on a log scale relative to the other items; null = neutral.
+  function colourPositions(perDayList) {
+    const logs = perDayList.filter((v) => v > 0).map(Math.log);
+    const min = Math.min(...logs), max = Math.max(...logs);
+    if (perDayList.length < 2 || !(max > min)) return perDayList.map(() => null);
+    return perDayList.map((v) => (v > 0 ? (Math.log(v) - min) / (max - min) : 0));
+  }
+
+  // Blue (hue 220) through purple to red (hue 360).
+  function colourFor(pos) {
+    if (pos === null) return 'hsl(0, 0%, 62%)';
+    return `hsl(${Math.round(220 + pos * 140) % 360}, 70%, 50%)`;
+  }
+
+  function money(v) {
+    if (v === null || !Number.isFinite(v)) return '—';
+    if (v < 0.1) return `${(v * 100).toFixed(1)}c`;
+    return '$' + v.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  const Calc = { subscription, bill, appliance, colourPositions, colourFor, money, PERIODS_PER_YEAR };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
+  else root.Calc = Calc;
+})(this);
+</script>
+<script>
+  const { money } = Calc;
+  const period = `<label>Billing period<select name="period">
+      <option value="week">Weekly</option><option value="month" selected>Monthly</option>
+      <option value="quarter">Quarterly</option><option value="year">Yearly</option></select></label>`;
+  const nameField = (ph) => `<label>Name<input name="name" placeholder="${ph}"></label>`;
+  const numField = (name, label, extra = '') =>
+    `<label>${label}<input name="${name}" type="number" inputmode="decimal" min="0" step="any" ${extra}></label>`;
+
+  const CATS = {
+    subscription: {
+      label: 'Subscription',
+      fields: nameField('e.g. Netflix') + numField('price', 'Price ($)') + period +
+        numField('people', 'People sharing', 'value="1" min="1" step="1"') + numField('hoursPerWeek', 'Hours used per week'),
+      hint: 'Enter a price',
+      calc: (d) => Calc.subscription(d),
+      rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
+        ['Per person, per year', r.perPersonYear], ['Per hour of use', r.perHour]],
+    },
+    bill: {
+      label: 'Bill',
+      fields: nameField('e.g. Electricity') + numField('amount', 'Amount ($)') + period +
+        numField('people', 'People in household', 'value="1" min="1" step="1"'),
+      hint: 'Enter an amount',
+      calc: (d) => Calc.bill(d),
+      rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
+        ['Per person, per day', r.perPersonDay]],
+    },
+    appliance: {
+      label: 'Appliance',
+      fields: nameField('e.g. Fridge') + numField('price', 'Price ($)') +
+        numField('lifeYears', 'Expected life (years)') + numField('usesPerWeek', 'Uses per week') +
+        `<label>Bought on (optional)<input name="boughtOn" type="date"></label>`,
+      hint: 'Enter a price and how many years it should last',
+      calc: (d) => Calc.appliance(d),
+      rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
+        ['Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
+    },
+  };
+
+  const form = document.getElementById('form'), out = document.getElementById('out');
+  const hint = document.getElementById('hint'), addBtn = document.getElementById('add');
+  const listEl = document.getElementById('list'), emptyEl = document.getElementById('empty');
+  let cat = 'subscription', current = null;
+  const items = [];
+
+  function setCat(c) {
+    cat = c;
+    document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.cat === c));
+    form.innerHTML = CATS[c].fields;
+    const today = new Date().toISOString().slice(0, 10);
+    const date = form.querySelector('[type=date]');
+    if (date) date.max = today;
+    update();
+  }
+
+  function update() {
+    const d = Object.fromEntries(new FormData(form));
+    const futureDate = d.boughtOn && d.boughtOn > new Date().toISOString().slice(0, 10);
+    if (futureDate) d.boughtOn = '';
+    current = CATS[cat].calc(d);
+    out.replaceChildren();
+    if (current) {
+      for (const [k, v] of CATS[cat].rows(current)) {
+        const dt = document.createElement('dt'), dd = document.createElement('dd');
+        dt.textContent = k; dd.textContent = money(v);
+        out.append(dt, dd);
+      }
+    }
+    hint.textContent = futureDate ? "Date can't be in the future" : current ? '' : CATS[cat].hint;
+    current && (current.name = (d.name || '').trim() || 'Unnamed item');
+    addBtn.disabled = !current;
+  }
+
+  function render() {
+    items.sort((a, b) => a.perDay - b.perDay);
+    const pos = Calc.colourPositions(items.map((i) => i.perDay));
+    listEl.replaceChildren();
+    items.forEach((it, i) => {
+      const li = document.createElement('li');
+      li.className = 'sketch';
+      const dot = document.createElement('span');
+      dot.className = 'dot'; dot.style.background = Calc.colourFor(pos[i]);
+      const name = document.createElement('span');
+      name.className = 'name'; name.textContent = it.name + ' ';
+      const c = document.createElement('span');
+      c.className = 'cat'; c.textContent = it.cat;
+      name.append(c);
+      const cost = document.createElement('span');
+      cost.className = 'cost'; cost.textContent = money(it.perDay) + ' / day';
+      const del = document.createElement('button');
+      del.textContent = '✕'; del.setAttribute('aria-label', 'Remove ' + it.name);
+      del.addEventListener('click', () => { items.splice(items.indexOf(it), 1); render(); });
+      li.append(dot, name, cost, del);
+      listEl.append(li);
+    });
+    emptyEl.hidden = items.length > 0;
+  }
+
+  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setCat(b.dataset.cat)));
+  form.addEventListener('input', update);
+  addBtn.addEventListener('click', () => {
+    if (!current) return;
+    items.push({ name: current.name, cat: CATS[cat].label, perDay: current.perDay });
+    render();
+  });
+  setCat('subscription');
+  render();
+</script>
+</body>
+</html>
