@@ -58,3 +58,7 @@ test('money formatting', () => {
   assert.strictEqual(C.money(1234.5), '$1,234.50');
   assert.strictEqual(C.money(null), '—');
 });
+
+test('$4,000 TV over 3 years, 20 hours a week is $1.28 per hour', () => {
+  assert.strictEqual(cents(C.appliance({ price: 4000, lifeYears: 3, usesPerWeek: 20 }).perUse), 1.28);
+});

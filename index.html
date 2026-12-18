@@ -116,12 +116,15 @@
     appliance: {
       label: 'Appliance',
       fields: nameField('e.g. Fridge') + numField('price', 'Price ($)') +
-        numField('lifeYears', 'Expected life (years)') + numField('usesPerWeek', 'Uses per week') +
+        numField('lifeYears', 'Expected life (years)') +
+        `<label>How much you use it<span style="display:flex;gap:8px">
+          <input name="usesPerWeek" type="number" inputmode="decimal" min="0" step="any" style="flex:1;min-width:0">
+          <select name="useUnit"><option value="use">uses / week</option><option value="hour">hours / week</option></select></span></label>` +
         `<label>Bought on (optional)<input name="boughtOn" type="date"></label>`,
       hint: 'Enter a price and how many years it should last',
-      calc: (d) => Calc.appliance(d),
+      calc: (d) => { const r = Calc.appliance(d); return r && { ...r, useUnit: d.useUnit }; },
       rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
-        ['Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
+        [r.useUnit === 'hour' ? 'Per hour of use' : 'Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
     },
   };
 
