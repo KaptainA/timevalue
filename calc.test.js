@@ -90,3 +90,22 @@ test('tags match ignoring case, first spelling kept', () => {
   assert.ok(C.hasTag(items[1], 'GYM'));
   assert.ok(!C.hasTag(items[2], 'gym'));
 });
+
+test('hobby: 600 spent over 300 hours since 100 days ago', () => {
+  const r = C.hobby({ spent: 600, hours: 300, since: '2026-09-09' }, new Date(2026, 11, 18));
+  assert.strictEqual(r.days, 100);
+  assert.strictEqual(r.perHour, 2);
+  assert.strictEqual(r.perDay, 6);
+});
+
+test('hobby: needs spend and a start date not in the future', () => {
+  const today = new Date(2026, 11, 18);
+  assert.strictEqual(C.hobby({ spent: 0, since: '2026-01-01' }, today), null);
+  assert.strictEqual(C.hobby({ spent: 50 }, today), null);
+  assert.strictEqual(C.hobby({ spent: 50, since: '2027-01-01' }, today), null);
+  assert.strictEqual(C.hobby({ spent: 50, since: '2026-12-01' }, today).perHour, null);
+});
+
+test('clothes reuse the appliance maths: 150 shoes, 5 wears a week, 2 years', () => {
+  assert.strictEqual(cents(C.appliance({ price: 150, lifeYears: 2, usesPerWeek: 5 }).perUse), 0.29);
+});

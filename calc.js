@@ -66,6 +66,16 @@
     };
   }
 
+  // Games and hobbies: money already spent, looked at backwards.
+  function hobby({ spent, hours, since }, today = new Date()) {
+    const sp = num(spent);
+    if (!positive(sp) || !since) return null;
+    const days = Math.floor((startOfDay(today) - startOfDay(new Date(since))) / MS_PER_DAY);
+    if (!(days >= 0)) return null;
+    const perDay = sp / Math.max(1, days);
+    return { spent: sp, days: Math.max(1, days), perDay, perYear: perDay * DAYS_PER_YEAR, perHour: positive(num(hours)) ? sp / num(hours) : null };
+  }
+
   function startOfDay(d) {
     return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
   }
@@ -90,7 +100,7 @@
     return '$' + v.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  const Calc = { subscription, bill, appliance, allTags, hasTag, colourPositions, colourFor, money, PERIODS_PER_YEAR };
+  const Calc = { subscription, bill, appliance, hobby, allTags, hasTag, colourPositions, colourFor, money, PERIODS_PER_YEAR };
   if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   else root.Calc = Calc;
 })(this);
