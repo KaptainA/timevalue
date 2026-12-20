@@ -58,6 +58,7 @@
   #list .name { flex: 1; }
   #list .cat { color: var(--muted); font-size: .85em; }
   #list .cost { font-size: 1.1em; }
+  .editing { outline: 3px dashed #ffd43b; outline-offset: 4px; }
   #list button { font: inherit; background: none; border: none; cursor: pointer; font-size: 1.2em; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
   .chip { font: inherit; font-size: .85em; padding: 1px 10px; cursor: pointer; color: var(--ink);
@@ -97,6 +98,7 @@
     <div class="results" aria-live="polite"><dl id="out"></dl><p id="hint" class="hint"></p>
       <details id="working" hidden><summary>Show working</summary><ol id="steps"></ol></details></div>
     <button id="add" class="add" type="button" disabled>+ Add to my list</button>
+    <button id="cancel" class="add" type="button" hidden style="background:#fff">Cancel edit</button>
   </section>
 
   <h2>My list</h2>
@@ -241,13 +243,26 @@
         `${money(r.spent)} ÷ ${n(r.days)} days × 365 = ${money(r.perYear)} a year at this rate`],
     },
   };
+  // Currency: you type the rate, so it works offline. Rates are remembered until the page closes.
+  const CURRENCIES = ['AUD', 'USD', 'EUR', 'GBP', 'NZD', 'JPY', 'CAD', 'SGD'];
+  const MONEY = ['price', 'amount', 'fixed', 'spent', 'dailyCharge', 'rate', 'feedIn'];
+  const fxRates = {};
+  const currencyRow = () => `<label>Currency<select name="currency">${CURRENCIES.map((c) => `<option>${c}</option>`).join('')}</select></label>
+    <label id="fxBox" hidden><span id="fxLabel"></span><input name="fx" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1.55"></label>`;
+  function syncFx() {
+    const cur = form.currency.value;
+    $('fxBox').hidden = cur === 'AUD';
+    $('fxLabel').textContent = `1 ${cur} = how many AUD?`;
+    form.fx.value = fxRates[cur] || '';
+  }
+
   const ALL_TAGS = ['Streaming', 'Software', 'Fitness', 'Utilities', 'Insurance', 'Transport', 'Kitchen', 'Laundry', 'Entertainment', 'Clothes', 'Games'];
 
   const $ = (id) => document.getElementById(id);
   const form = $('form'), out = $('out'), hint = $('hint'), addBtn = $('add');
   const listEl = $('list'), emptyEl = $('empty'), filterEl = $('filter');
   const tagInput = $('tagInput'), tagChips = $('tagChips'), tagSuggest = $('tagSuggest');
-  let cat = 'subscription', current = null, formTags = [], activeTag = null;
+  let cat = 'subscription', current = null, formTags = [], activeTag = null, editing = null;
   const picked = new Set(); // items ticked for compare
   const items = [];
 
@@ -256,7 +271,7 @@
   function setCat(c) {
     cat = c;
     document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.cat === c));
-    form.innerHTML = CATS[c].fields();
+    form.innerHTML = CATS[c].fields() + currencyRow();
     const date = form.querySelector('[type=date]');
     if (date) date.max = new Date().toISOString().slice(0, 10);
     renderTags();
@@ -266,6 +281,15 @@
   function readForm() {
     const d = Object.fromEntries(new FormData(form));
     form.querySelectorAll('[data-scale]').forEach((i) => { if (i.value !== '') d[i.name] = Number(i.value) * Number(i.dataset.scale); });
+    d.fxSteps = [];
+    if (d.currency !== 'AUD') {
+      const fx = Number(d.fx);
+      if (!(fx > 0)) return { ...d, needFx: true };
+      for (const k of MONEY) if (typeof d[k] === 'number') {
+        d.fxSteps.push(`${n(d[k])} ${d.currency} × ${n(fx)} = ${money(d[k] * fx)} AUD`);
+        d[k] *= fx;
+      }
+    }
     return d;
   }
 
@@ -273,12 +297,12 @@
     const d = readForm();
     const futureDate = d.boughtOn && d.boughtOn > new Date().toISOString().slice(0, 10);
     if (futureDate) d.boughtOn = '';
-    current = CATS[cat].calc(d);
+    current = d.needFx ? null : CATS[cat].calc(d);
     out.replaceChildren();
     if (current) for (const [k, v] of CATS[cat].rows(current)) out.append(el('dt', '', k), el('dd', '', typeof v === 'string' ? v : money(v)));
     $('working').hidden = !current;
-    $('steps').replaceChildren(...(current ? CATS[cat].steps(d, current) : []).map((t) => el('li', '', t)));
-    hint.textContent = futureDate ? "Date can't be in the future" : current ? '' : CATS[cat].hint;
+    $('steps').replaceChildren(...(current ? [...d.fxSteps, ...CATS[cat].steps(d, current)] : []).map((t) => el('li', '', t)));
+    hint.textContent = futureDate ? "Date can't be in the future" : d.needFx ? `Enter the ${d.currency} to AUD exchange rate` : current ? '' : CATS[cat].hint;
     if (current) current.name = (d.name || '').trim() || (d.preset ? PRESETS[d.preset].label : 'Unnamed item');
     addBtn.disabled = !current;
   }
@@ -326,9 +350,12 @@
       const name = el('span', 'name', it.name + ' ');
       name.append(el('span', 'cat', it.cat));
       if (it.tags.length) name.append(el('span', 'tags', it.tags.join(' · ')));
+      const edit = el('button', '', '✎'); edit.setAttribute('aria-label', 'Edit ' + it.name);
+      edit.addEventListener('click', () => startEdit(it));
+      if (it === editing) li.classList.add('editing');
       const del = el('button', '', '✕'); del.setAttribute('aria-label', 'Remove ' + it.name);
-      del.addEventListener('click', () => { items.splice(items.indexOf(it), 1); picked.delete(it); render(); renderTags(); });
-      li.append(tick, dot, name, el('span', 'cost', money(it.perDay) + ' / day'), del);
+      del.addEventListener('click', () => { if (it === editing) stopEdit(); items.splice(items.indexOf(it), 1); picked.delete(it); render(); renderTags(); });
+      li.append(tick, dot, name, el('span', 'cost', money(it.perDay) + ' / day'), edit, del);
       return li;
     }));
     emptyEl.hidden = items.length > 0;
@@ -356,6 +383,8 @@
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setCat(b.dataset.cat)));
   form.addEventListener('input', (e) => {
     if (e.target.name === 'preset') $('billParts').innerHTML = billParts(e.target.value);
+    if (e.target.name === 'currency') syncFx();
+    if (e.target.name === 'fx') fxRates[form.currency.value] = e.target.value;
     update();
   });
   form.addEventListener('submit', (e) => e.preventDefault());
@@ -363,12 +392,35 @@
     if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(tagInput.value); tagInput.value = ''; }
   });
   tagInput.addEventListener('blur', () => { if (tagInput.value.trim()) { addTag(tagInput.value); tagInput.value = ''; } });
+  // What you typed, so an item can be opened again to edit and recalculate.
+  const snapshot = () => Object.fromEntries([...form.elements].filter((i) => i.name).map((i) => [i.name, i.value]));
+
+  function startEdit(it) {
+    setCat(it.catKey);
+    const snap = it.inputs;
+    if (snap.preset) { form.preset.value = snap.preset; $('billParts').innerHTML = billParts(snap.preset); }
+    for (const [k, v] of Object.entries(snap)) if (form.elements[k]) form.elements[k].value = v;
+    $('fxBox').hidden = snap.currency === 'AUD';
+    $('fxLabel').textContent = `1 ${snap.currency} = how many AUD?`;
+    formTags = [...it.tags];
+    editing = it;
+    addBtn.textContent = 'Save changes'; $('cancel').hidden = false;
+    renderTags(); update(); render();
+    form.scrollIntoView({ behavior: 'smooth' });
+  }
+  function stopEdit() {
+    editing = null; addBtn.textContent = '+ Add to my list'; $('cancel').hidden = true;
+  }
+
   addBtn.addEventListener('click', () => {
     if (!current) return;
-    items.push({ name: current.name, cat: CATS[cat].label, perDay: current.perDay, tags: [...formTags], rows: CATS[cat].rows(current) });
+    const item = { name: current.name, cat: CATS[cat].label, catKey: cat, perDay: current.perDay, tags: [...formTags],
+      rows: CATS[cat].rows(current), inputs: snapshot() };
+    editing ? Object.assign(editing, item) : items.push(item);
     formTags = [];
-    render(); renderTags();
+    stopEdit(); render(); renderTags();
   });
+  $('cancel').addEventListener('click', () => { stopEdit(); formTags = []; setCat(cat); render(); });
   setCat('subscription');
   render();
 </script>
