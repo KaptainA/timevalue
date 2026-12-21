@@ -32,6 +32,7 @@
   .card { padding: 18px 20px; margin-bottom: 24px; transform: rotate(.3deg); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 16px; }
   label { display: flex; flex-direction: column; font-size: .9em; }
+  .tagbox { margin-top: 10px; }
   input, select {
     font: inherit; padding: 4px 8px; color: var(--ink); background: transparent;
     border: none; border-bottom: 2px dashed var(--ink);
@@ -57,8 +58,23 @@
   #list .name { flex: 1; }
   #list .cat { color: var(--muted); font-size: .85em; }
   #list .cost { font-size: 1.1em; }
+  .editing { outline: 3px dashed #ffd43b; outline-offset: 4px; }
   #list button { font: inherit; background: none; border: none; cursor: pointer; font-size: 1.2em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { font: inherit; font-size: .85em; padding: 1px 10px; cursor: pointer; color: var(--ink);
+    background: #fff; border: 1.5px dashed var(--ink); border-radius: 12px 4px 12px 4px; }
+  .chip.on { background: #ffe98a; border-style: solid; }
+  #list .tags { display: block; font-size: .8em; color: var(--muted); }
   .empty { color: var(--muted); }
+  #working { margin-top: 8px; color: var(--muted); }
+  #working summary { cursor: pointer; color: var(--ink); }
+  #working ol { margin: 6px 0 0; padding-left: 1.4em; }
+  .total { margin: 4px 0; }
+  #list input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: #2b2b2b; }
+  #compareTable { border-collapse: collapse; width: 100%; }
+  #compareTable th, #compareTable td { padding: 4px 10px; text-align: right; border-bottom: 1.5px dashed var(--muted); }
+  #compareTable th:first-child, #compareTable td:first-child { text-align: left; color: var(--muted); }
+  #compareTable .low { color: hsl(220, 70%, 45%); font-weight: bold; }
 </style>
 </head>
 <body>
@@ -70,127 +86,341 @@
     <button role="tab" data-cat="subscription" aria-selected="true">Subscriptions</button>
     <button role="tab" data-cat="bill" aria-selected="false">Bills &amp; services</button>
     <button role="tab" data-cat="appliance" aria-selected="false">Appliances</button>
+    <button role="tab" data-cat="clothes" aria-selected="false">Clothes &amp; shoes</button>
+    <button role="tab" data-cat="hobby" aria-selected="false">Games &amp; hobbies</button>
   </div>
 
   <section class="card sketch">
     <form id="form" class="grid" autocomplete="off"></form>
-    <div class="results" aria-live="polite"><dl id="out"></dl><p id="hint" class="hint"></p></div>
+    <label class="tagbox">Tags<input id="tagInput" placeholder="type a tag, press Enter"></label>
+    <div id="tagChips" class="chips"></div>
+    <div id="tagSuggest" class="chips"></div>
+    <div class="results" aria-live="polite"><dl id="out"></dl><p id="hint" class="hint"></p>
+      <details id="working" hidden><summary>Show working</summary><ol id="steps"></ol></details></div>
     <button id="add" class="add" type="button" disabled>+ Add to my list</button>
+    <button id="cancel" class="add" type="button" hidden style="background:#fff">Cancel edit</button>
   </section>
 
   <h2>My list</h2>
   <div class="legend"><span>lower cost per day</span><span class="bar"></span><span>higher</span></div>
+  <div id="filter" class="chips"></div>
+  <p id="total" class="total"></p>
   <ul id="list"></ul>
-  <p id="empty" class="empty">Nothing yet. Add a few items to compare them. (The list clears when you close the page.)</p>
+  <section id="compare" class="card sketch" hidden><h3>Side by side</h3><div style="overflow-x:auto"><table id="compareTable"></table></div></section>
+  <p id="empty" class="empty">Nothing yet. Add a few items, then tick two to four of them to compare side by side. (The list clears when you close the page.)</p>
 </main>
 
 <script src="calc.js"></script>
 <script>
   const { money } = Calc;
-  const period = `<label>Billing period<select name="period">
-      <option value="week">Weekly</option><option value="month" selected>Monthly</option>
-      <option value="quarter">Quarterly</option><option value="year">Yearly</option></select></label>`;
+  const periodField = (sel = 'month') => `<label>Billing period<select name="period">${
+    [['week', 'Weekly'], ['month', 'Monthly'], ['quarter', 'Quarterly'], ['year', 'Yearly']]
+      .map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const nameField = (ph) => `<label>Name<input name="name" placeholder="${ph}"></label>`;
-  const numField = (name, label, extra = '') =>
-    `<label>${label}<input name="${name}" type="number" inputmode="decimal" min="0" step="any" ${extra}></label>`;
+  // scale converts what you type into dollars, e.g. cents x 0.01.
+  const numField = (name, label, extra = '', scale = 1) =>
+    `<label>${label}<input name="${name}" type="number" inputmode="decimal" min="0" step="any" data-scale="${scale}" ${extra}></label>`;
+  const peopleField = (label) => numField('people', label, 'value="1" min="1" step="1"');
+
+  const C = 0.01; // cents to dollars
+  const amountOnly = [['amount', 'Amount per bill ($)']];
+  const PRESETS = {
+    electricity: { label: 'Electricity', period: 'quarter', fields: [
+      ['dailyCharge', 'Daily supply charge (c/day)', C], ['usage', 'Usage per bill (kWh)'], ['rate', 'Usage rate (c/kWh)', C],
+      ['exported', 'Solar exported per bill (kWh, optional)'], ['feedIn', 'Feed-in rate (c/kWh, optional)', C]] },
+    gas: { label: 'Gas', period: 'quarter', fields: [
+      ['dailyCharge', 'Daily supply charge (c/day)', C], ['usage', 'Usage per bill (MJ)'], ['rate', 'Usage rate (c/MJ)', C]] },
+    water: { label: 'Water', period: 'quarter', fields: [
+      ['fixed', 'Fixed access charge per bill ($)'], ['usage', 'Usage per bill (kL)'], ['rate', 'Usage rate ($/kL)']] },
+    internet: { label: 'Internet', period: 'month', fields: amountOnly },
+    phone: { label: 'Phone', period: 'month', fields: amountOnly },
+    insurance: { label: 'Insurance', period: 'month', fields: amountOnly },
+    rates: { label: 'Council rates', period: 'quarter', fields: amountOnly },
+    rego: { label: 'Rego', period: 'year', fields: amountOnly },
+    other: { label: 'Other', period: 'month', fields: amountOnly },
+    custom: { label: 'Custom', period: 'month', fields: [
+      ['dailyCharge', 'Daily charge ($/day)'], ['fixed', 'Fixed per bill ($)'], ['usage', 'Usage per bill'], ['rate', 'Rate per unit ($)']] },
+  };
+  const presetSelect = `<label>Type of bill<select name="preset">${
+    Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('')}</select></label>`;
+  const billParts = (key) => PRESETS[key].fields.map(([n, l, s]) => numField(n, l, '', s)).join('') + periodField(PRESETS[key].period);
+
+  const n = (v) => Number(v).toLocaleString('en-AU', { maximumFractionDigits: 2 });
+  const rate = (v) => (v < 1 ? `${n(v * 100)}c` : money(v)); // bill rates read better in cents
+  // Working shown under the results, built from the same numbers as the result.
+  function ownedSteps(d, r, unit) {
+    const st = [`${money(+d.price)} ÷ ${n(d.lifeYears)} years = ${money(r.perYear)} a year`,
+      `${money(+d.price)} ÷ (${n(d.lifeYears)} × 365 days) = ${money(r.perDay)} a day`];
+    if (r.perUse !== null) {
+      const total = d.usesPerWeek * 52 * d.lifeYears;
+      st.push(`${n(d.usesPerWeek)} ${unit}s a week × 52 × ${n(d.lifeYears)} years = ${n(total)} ${unit}s`,
+        `${money(+d.price)} ÷ ${n(total)} = ${money(r.perUse)} per ${unit}`);
+    }
+    if (r.perDaySoFar !== null) st.push(`${money(+d.price)} ÷ ${n(Math.round(d.price / r.perDaySoFar))} days owned = ${money(r.perDaySoFar)} a day so far`);
+    return st;
+  }
 
   const CATS = {
     subscription: {
-      label: 'Subscription',
-      fields: nameField('e.g. Netflix') + numField('price', 'Price ($)') + period +
-        numField('people', 'People sharing', 'value="1" min="1" step="1"') + numField('hoursPerWeek', 'Hours used per week'),
+      label: 'Subscription', tags: ['Streaming', 'Software', 'Fitness', 'Entertainment'],
+      fields: () => nameField('e.g. Netflix') + numField('price', 'Price ($)') + periodField() +
+        peopleField('People sharing') + numField('hoursPerWeek', 'Hours used per week'),
       hint: 'Enter a price',
       calc: (d) => Calc.subscription(d),
       rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
         ['Per person, per year', r.perPersonYear], ['Per hour of use', r.perHour]],
+      steps: (d, r) => {
+        const per = Calc.PERIODS_PER_YEAR[d.period];
+        const st = [`${money(+d.price)} × ${per} payments a year = ${money(r.perYear)} a year`,
+          `${money(r.perYear)} ÷ 12 = ${money(r.perMonth)} a month`, `${money(r.perYear)} ÷ 365 = ${money(r.perDay)} a day`];
+        if (+d.people > 1) st.push(`${money(r.perYear)} ÷ ${Math.floor(d.people)} people = ${money(r.perPersonYear)} each a year`);
+        if (r.perHour !== null) st.push(`${n(d.hoursPerWeek)} hours a week × 52 = ${n(d.hoursPerWeek * 52)} hours a year`,
+          `${money(r.perYear)} ÷ ${n(d.hoursPerWeek * 52)} hours = ${money(r.perHour)} an hour`);
+        return st;
+      },
     },
     bill: {
-      label: 'Bill',
-      fields: nameField('e.g. Electricity') + numField('amount', 'Amount ($)') + period +
-        numField('people', 'People in household', 'value="1" min="1" step="1"'),
-      hint: 'Enter an amount',
-      calc: (d) => Calc.bill(d),
+      label: 'Bill', tags: ['Utilities', 'Insurance', 'Transport', 'Fitness'],
+      fields: () => nameField('e.g. Electricity') + presetSelect + `<div id="billParts" style="display:contents">${billParts('electricity')}</div>` +
+        peopleField('People in household'),
+      hint: 'Fill in the boxes above',
+      calc: (d) => Calc.bill({ ...d, credit: (Number(d.exported) || 0) * (Number(d.feedIn) || 0) }),
       rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
-        ['Per person, per day', r.perPersonDay]],
+        ['Per person, per day', r.perPersonDay],
+        ...(r.dailyChargeYear ? [['Daily charge, per year', `${money(r.dailyChargeYear)} (${Math.round(r.dailyChargeShare * 100)}%)`]] : [])],
+      steps: (d, r) => {
+        const per = Calc.PERIODS_PER_YEAR[d.period], z = (v) => +v || 0, st = [];
+        if (r.dailyChargeYear) st.push(`${d.preset === "custom" ? money(z(d.dailyCharge)) : n(z(d.dailyCharge) * 100) + "c"} a day × 365 = ${money(r.dailyChargeYear)} a year in daily charges`);
+        const parts = [];
+        if (z(d.amount)) parts.push(money(z(d.amount)));
+        if (z(d.fixed)) parts.push(`${money(z(d.fixed))} fixed`);
+        if (z(d.usage) && z(d.rate)) parts.push(`${n(d.usage)} × ${rate(z(d.rate))}`);
+        const credit = z(d.exported) * z(d.feedIn);
+        if (credit) parts.push(`− ${n(d.exported)} × ${rate(z(d.feedIn))} solar credit`);
+        const perBill = (r.perYear - (r.dailyChargeYear || 0)) / per;
+        if (parts.length) st.push(`Per bill: ${parts.join(' + ').replace('+ −', '−')} = ${money(perBill)}`, `${money(perBill)} × ${per} bills a year = ${money(perBill * per)}`);
+        if (r.dailyChargeYear && parts.length) st.push(`${money(r.dailyChargeYear)} + ${money(perBill * per)} = ${money(r.perYear)} a year`);
+        st.push(`${money(r.perYear)} ÷ 365 = ${money(r.perDay)} a day`);
+        if (+d.people > 1) st.push(`${money(r.perDay)} ÷ ${Math.floor(d.people)} people = ${money(r.perPersonDay)} each a day`);
+        return st;
+      },
     },
     appliance: {
-      label: 'Appliance',
-      fields: nameField('e.g. Fridge') + numField('price', 'Price ($)') +
-        numField('lifeYears', 'Expected life (years)') + numField('usesPerWeek', 'Uses per week') +
+      label: 'Appliance', tags: ['Kitchen', 'Laundry', 'Entertainment'],
+      fields: () => nameField('e.g. Fridge') + numField('price', 'Price ($)') +
+        numField('lifeYears', 'Expected life (years)') +
+        `<label>How much you use it<span style="display:flex;gap:8px">
+          <input name="usesPerWeek" type="number" inputmode="decimal" min="0" step="any" style="flex:1;min-width:0">
+          <select name="useUnit"><option value="use">uses / week</option><option value="hour">hours / week</option></select></span></label>` +
         `<label>Bought on (optional)<input name="boughtOn" type="date"></label>`,
       hint: 'Enter a price and how many years it should last',
-      calc: (d) => Calc.appliance(d),
+      calc: (d) => { const r = Calc.appliance(d); return r && { ...r, useUnit: d.useUnit }; },
       rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
-        ['Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
+        [r.useUnit === 'hour' ? 'Per hour of use' : 'Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
+      steps: (d, r) => ownedSteps(d, r, r.useUnit === 'hour' ? 'hour' : 'use'),
+    },
+    clothes: {
+      label: 'Clothes', tags: ['Clothes', 'Shoes', 'Work', 'Fitness'],
+      fields: () => nameField('e.g. Running shoes') + numField('price', 'Price ($)') +
+        numField('usesPerWeek', 'Times worn per week') + numField('lifeYears', 'Years you expect to keep it') +
+        `<label>Bought on (optional)<input name="boughtOn" type="date"></label>`,
+      hint: 'Enter a price and how many years you expect to keep it',
+      calc: (d) => Calc.appliance(d),
+      rows: (r) => [['Per wear', r.perUse], ['Per day', r.perDay], ['Per year', r.perYear],
+        ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
+      steps: (d, r) => ownedSteps(d, r, 'wear'),
+    },
+    hobby: {
+      label: 'Hobby', tags: ['Games', 'Hobbies', 'Entertainment'],
+      fields: () => nameField('e.g. Warframe') + numField('spent', 'Total spent so far ($)') +
+        numField('hours', 'Hours played or spent so far') + `<label>Started on<input name="since" type="date"></label>`,
+      hint: "Enter what you've spent and when you started",
+      calc: (d) => Calc.hobby(d),
+      rows: (r) => [['Per hour so far', r.perHour], ['Per day so far', r.perDay], ['Per year at this rate', r.perYear]],
+      steps: (d, r) => [
+        ...(r.perHour !== null ? [`${money(r.spent)} ÷ ${n(d.hours)} hours = ${money(r.perHour)} an hour`] : []),
+        `${money(r.spent)} ÷ ${n(r.days)} days since you started = ${money(r.perDay)} a day`,
+        `${money(r.spent)} ÷ ${n(r.days)} days × 365 = ${money(r.perYear)} a year at this rate`],
     },
   };
+  // Currency: you type the rate, so it works offline. Rates are remembered until the page closes.
+  const CURRENCIES = ['AUD', 'USD', 'EUR', 'GBP', 'NZD', 'JPY', 'CAD', 'SGD'];
+  const MONEY = ['price', 'amount', 'fixed', 'spent', 'dailyCharge', 'rate', 'feedIn'];
+  const fxRates = {};
+  const currencyRow = () => `<label>Currency<select name="currency">${CURRENCIES.map((c) => `<option>${c}</option>`).join('')}</select></label>
+    <label id="fxBox" hidden><span id="fxLabel"></span><input name="fx" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1.55"></label>`;
+  function syncFx() {
+    const cur = form.currency.value;
+    $('fxBox').hidden = cur === 'AUD';
+    $('fxLabel').textContent = `1 ${cur} = how many AUD?`;
+    form.fx.value = fxRates[cur] || '';
+  }
 
-  const form = document.getElementById('form'), out = document.getElementById('out');
-  const hint = document.getElementById('hint'), addBtn = document.getElementById('add');
-  const listEl = document.getElementById('list'), emptyEl = document.getElementById('empty');
-  let cat = 'subscription', current = null;
+  const ALL_TAGS = ['Streaming', 'Software', 'Fitness', 'Utilities', 'Insurance', 'Transport', 'Kitchen', 'Laundry', 'Entertainment', 'Clothes', 'Games'];
+
+  const $ = (id) => document.getElementById(id);
+  const form = $('form'), out = $('out'), hint = $('hint'), addBtn = $('add');
+  const listEl = $('list'), emptyEl = $('empty'), filterEl = $('filter');
+  const tagInput = $('tagInput'), tagChips = $('tagChips'), tagSuggest = $('tagSuggest');
+  let cat = 'subscription', current = null, formTags = [], activeTag = null, editing = null;
+  const picked = new Set(); // items ticked for compare
   const items = [];
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
   function setCat(c) {
     cat = c;
     document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.cat === c));
-    form.innerHTML = CATS[c].fields;
-    const today = new Date().toISOString().slice(0, 10);
+    form.innerHTML = CATS[c].fields() + currencyRow();
     const date = form.querySelector('[type=date]');
-    if (date) date.max = today;
+    if (date) date.max = new Date().toISOString().slice(0, 10);
+    renderTags();
     update();
   }
 
-  function update() {
+  function readForm() {
     const d = Object.fromEntries(new FormData(form));
-    const futureDate = d.boughtOn && d.boughtOn > new Date().toISOString().slice(0, 10);
-    if (futureDate) d.boughtOn = '';
-    current = CATS[cat].calc(d);
-    out.replaceChildren();
-    if (current) {
-      for (const [k, v] of CATS[cat].rows(current)) {
-        const dt = document.createElement('dt'), dd = document.createElement('dd');
-        dt.textContent = k; dd.textContent = money(v);
-        out.append(dt, dd);
+    form.querySelectorAll('[data-scale]').forEach((i) => { if (i.value !== '') d[i.name] = Number(i.value) * Number(i.dataset.scale); });
+    d.fxSteps = [];
+    if (d.currency !== 'AUD') {
+      const fx = Number(d.fx);
+      if (!(fx > 0)) return { ...d, needFx: true };
+      for (const k of MONEY) if (typeof d[k] === 'number') {
+        d.fxSteps.push(`${n(d[k])} ${d.currency} × ${n(fx)} = ${money(d[k] * fx)} AUD`);
+        d[k] *= fx;
       }
     }
-    hint.textContent = futureDate ? "Date can't be in the future" : current ? '' : CATS[cat].hint;
-    current && (current.name = (d.name || '').trim() || 'Unnamed item');
+    return d;
+  }
+
+  function update() {
+    const d = readForm();
+    const futureDate = d.boughtOn && d.boughtOn > new Date().toISOString().slice(0, 10);
+    if (futureDate) d.boughtOn = '';
+    current = d.needFx ? null : CATS[cat].calc(d);
+    out.replaceChildren();
+    if (current) for (const [k, v] of CATS[cat].rows(current)) out.append(el('dt', '', k), el('dd', '', typeof v === 'string' ? v : money(v)));
+    $('working').hidden = !current;
+    $('steps').replaceChildren(...(current ? [...d.fxSteps, ...CATS[cat].steps(d, current)] : []).map((t) => el('li', '', t)));
+    hint.textContent = futureDate ? "Date can't be in the future" : d.needFx ? `Enter the ${d.currency} to AUD exchange rate` : current ? '' : CATS[cat].hint;
+    if (current) current.name = (d.name || '').trim() || (d.preset ? PRESETS[d.preset].label : 'Unnamed item');
     addBtn.disabled = !current;
   }
 
+  // Tags on the form
+  function addTag(t) {
+    t = t.trim().replace(/,$/, '').trim();
+    if (t && !formTags.some((x) => x.toLowerCase() === t.toLowerCase())) formTags.push(t);
+    renderTags();
+  }
+  function renderTags() {
+    tagChips.replaceChildren(...formTags.map((t) => {
+      const b = el('button', 'chip on', t + ' ✕'); b.type = 'button'; b.setAttribute('aria-label', 'Remove tag ' + t);
+      b.addEventListener('click', () => { formTags = formTags.filter((x) => x !== t); renderTags(); });
+      return b;
+    }));
+    const order = [...CATS[cat].tags, ...ALL_TAGS.filter((t) => !CATS[cat].tags.includes(t)), ...Calc.allTags(items)];
+    const left = Calc.allTags(order.map((t) => ({ tags: [t] })))
+      .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      .filter((t) => !formTags.some((x) => x.toLowerCase() === t.toLowerCase()));
+    tagSuggest.replaceChildren(...left.map((t) => {
+      const b = el('button', 'chip', '+ ' + t); b.type = 'button';
+      b.addEventListener('click', () => addTag(t));
+      return b;
+    }));
+  }
+
   function render() {
-    items.sort((a, b) => a.perDay - b.perDay);
-    const pos = Calc.colourPositions(items.map((i) => i.perDay));
-    listEl.replaceChildren();
-    items.forEach((it, i) => {
-      const li = document.createElement('li');
-      li.className = 'sketch';
-      const dot = document.createElement('span');
-      dot.className = 'dot'; dot.style.background = Calc.colourFor(pos[i]);
-      const name = document.createElement('span');
-      name.className = 'name'; name.textContent = it.name + ' ';
-      const c = document.createElement('span');
-      c.className = 'cat'; c.textContent = it.cat;
-      name.append(c);
-      const cost = document.createElement('span');
-      cost.className = 'cost'; cost.textContent = money(it.perDay) + ' / day';
-      const del = document.createElement('button');
-      del.textContent = '✕'; del.setAttribute('aria-label', 'Remove ' + it.name);
-      del.addEventListener('click', () => { items.splice(items.indexOf(it), 1); render(); });
-      li.append(dot, name, cost, del);
-      listEl.append(li);
-    });
+    const tags = Calc.allTags(items);
+    if (activeTag && !tags.some((t) => t.toLowerCase() === activeTag.toLowerCase())) activeTag = null;
+    filterEl.replaceChildren(...(tags.length ? [null, ...tags] : []).map((t) => {
+      const b = el('button', 'chip' + ((t === activeTag) ? ' on' : ''), t || 'All'); b.type = 'button';
+      b.addEventListener('click', () => { activeTag = t; render(); });
+      return b;
+    }));
+    const shown = items.filter((it) => !activeTag || Calc.hasTag(it, activeTag)).sort((a, b) => a.perDay - b.perDay);
+    const pos = Calc.colourPositions(shown.map((i) => i.perDay));
+    listEl.replaceChildren(...shown.map((it, i) => {
+      const li = el('li', 'sketch');
+      const tick = el('input'); tick.type = 'checkbox'; tick.checked = picked.has(it);
+      tick.disabled = !picked.has(it) && picked.size >= 4;
+      tick.setAttribute('aria-label', 'Compare ' + it.name);
+      tick.addEventListener('change', () => { tick.checked ? picked.add(it) : picked.delete(it); render(); });
+      const dot = el('span', 'dot'); dot.style.background = Calc.colourFor(pos[i]);
+      const name = el('span', 'name', it.name + ' ');
+      name.append(el('span', 'cat', it.cat));
+      if (it.tags.length) name.append(el('span', 'tags', it.tags.join(' · ')));
+      const edit = el('button', '', '✎'); edit.setAttribute('aria-label', 'Edit ' + it.name);
+      edit.addEventListener('click', () => startEdit(it));
+      if (it === editing) li.classList.add('editing');
+      const del = el('button', '', '✕'); del.setAttribute('aria-label', 'Remove ' + it.name);
+      del.addEventListener('click', () => { if (it === editing) stopEdit(); items.splice(items.indexOf(it), 1); picked.delete(it); render(); renderTags(); });
+      li.append(tick, dot, name, el('span', 'cost', money(it.perDay) + ' / day'), edit, del);
+      return li;
+    }));
     emptyEl.hidden = items.length > 0;
+    const sum = shown.reduce((a, it) => a + it.perDay, 0);
+    $('total').textContent = shown.length > 1 ? `${activeTag || 'All items'}: ${money(sum)} a day, ${money(sum * 365)} a year` : '';
+    renderCompare();
+  }
+
+  function renderCompare() {
+    const cols = items.filter((it) => picked.has(it)).sort((a, b) => a.perDay - b.perDay);
+    $('compare').hidden = cols.length < 2;
+    if (cols.length < 2) return;
+    const labels = [...new Set(cols.flatMap((it) => it.rows.filter(([, v]) => typeof v === 'number').map(([k]) => k)))];
+    const head = el('tr'); head.append(el('th', '', ''), ...cols.map((it) => el('th', '', it.name)));
+    const body = labels.map((k) => {
+      const vals = cols.map((it) => { const r = it.rows.find(([l]) => l === k); return r ? r[1] : null; });
+      const low = Math.min(...vals.filter((v) => v !== null));
+      const tr = el('tr'); tr.append(el('td', '', k));
+      vals.forEach((v) => tr.append(el('td', v !== null && v === low && vals.filter((x) => x !== null).length > 1 ? 'low' : '', money(v))));
+      return tr;
+    });
+    $('compareTable').replaceChildren(head, ...body);
   }
 
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setCat(b.dataset.cat)));
-  form.addEventListener('input', update);
+  form.addEventListener('input', (e) => {
+    if (e.target.name === 'preset') $('billParts').innerHTML = billParts(e.target.value);
+    if (e.target.name === 'currency') syncFx();
+    if (e.target.name === 'fx') fxRates[form.currency.value] = e.target.value;
+    update();
+  });
+  form.addEventListener('submit', (e) => e.preventDefault());
+  tagInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(tagInput.value); tagInput.value = ''; }
+  });
+  tagInput.addEventListener('blur', () => { if (tagInput.value.trim()) { addTag(tagInput.value); tagInput.value = ''; } });
+  // What you typed, so an item can be opened again to edit and recalculate.
+  const snapshot = () => Object.fromEntries([...form.elements].filter((i) => i.name).map((i) => [i.name, i.value]));
+
+  function startEdit(it) {
+    setCat(it.catKey);
+    const snap = it.inputs;
+    if (snap.preset) { form.preset.value = snap.preset; $('billParts').innerHTML = billParts(snap.preset); }
+    for (const [k, v] of Object.entries(snap)) if (form.elements[k]) form.elements[k].value = v;
+    $('fxBox').hidden = snap.currency === 'AUD';
+    $('fxLabel').textContent = `1 ${snap.currency} = how many AUD?`;
+    formTags = [...it.tags];
+    editing = it;
+    addBtn.textContent = 'Save changes'; $('cancel').hidden = false;
+    renderTags(); update(); render();
+    form.scrollIntoView({ behavior: 'smooth' });
+  }
+  function stopEdit() {
+    editing = null; addBtn.textContent = '+ Add to my list'; $('cancel').hidden = true;
+  }
+
   addBtn.addEventListener('click', () => {
     if (!current) return;
-    items.push({ name: current.name, cat: CATS[cat].label, perDay: current.perDay });
-    render();
+    const item = { name: current.name, cat: CATS[cat].label, catKey: cat, perDay: current.perDay, tags: [...formTags],
+      rows: CATS[cat].rows(current), inputs: snapshot() };
+    editing ? Object.assign(editing, item) : items.push(item);
+    formTags = [];
+    stopEdit(); render(); renderTags();
   });
+  $('cancel').addEventListener('click', () => { stopEdit(); formTags = []; setCat(cat); render(); });
   setCat('subscription');
   render();
 </script>

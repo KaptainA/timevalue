@@ -58,3 +58,54 @@ test('money formatting', () => {
   assert.strictEqual(C.money(1234.5), '$1,234.50');
   assert.strictEqual(C.money(null), '—');
 });
+
+test('$4,000 TV over 3 years, 20 hours a week is $1.28 per hour', () => {
+  assert.strictEqual(cents(C.appliance({ price: 4000, lifeYears: 3, usesPerWeek: 20 }).perUse), 1.28);
+});
+
+test('electricity: 110c/day, 1,000 kWh a quarter at 30c', () => {
+  const r = C.bill({ period: 'quarter', dailyCharge: 1.1, usage: 1000, rate: 0.3 });
+  assert.strictEqual(cents(r.perYear), 1601.5);
+  assert.strictEqual(cents(r.perDay), 4.39);
+  assert.strictEqual(Math.round(r.dailyChargeShare * 100), 25);
+});
+
+test('electricity with 500 kWh exported at 5c is 1,501.50 a year', () => {
+  assert.strictEqual(cents(C.bill({ period: 'quarter', dailyCharge: 1.1, usage: 1000, rate: 0.3, credit: 500 * 0.05 }).perYear), 1501.5);
+});
+
+test('water: 80 fixed + 40 kL at 3.20 a quarter is 832 a year', () => {
+  assert.strictEqual(cents(C.bill({ period: 'quarter', fixed: 80, usage: 40, rate: 3.2 }).perYear), 832);
+});
+
+test('simple bill: 90 a month is 1,080 a year, no daily share', () => {
+  const r = C.bill({ amount: 90, period: 'month' });
+  assert.strictEqual(r.perYear, 1080);
+  assert.strictEqual(r.dailyChargeShare, null);
+});
+
+test('tags match ignoring case, first spelling kept', () => {
+  const items = [{ tags: ['gym'] }, { tags: ['Gym', 'Fitness'] }, {}];
+  assert.deepStrictEqual(C.allTags(items), ['Fitness', 'gym']);
+  assert.ok(C.hasTag(items[1], 'GYM'));
+  assert.ok(!C.hasTag(items[2], 'gym'));
+});
+
+test('hobby: 600 spent over 300 hours since 100 days ago', () => {
+  const r = C.hobby({ spent: 600, hours: 300, since: '2026-09-09' }, new Date(2026, 11, 18));
+  assert.strictEqual(r.days, 100);
+  assert.strictEqual(r.perHour, 2);
+  assert.strictEqual(r.perDay, 6);
+});
+
+test('hobby: needs spend and a start date not in the future', () => {
+  const today = new Date(2026, 11, 18);
+  assert.strictEqual(C.hobby({ spent: 0, since: '2026-01-01' }, today), null);
+  assert.strictEqual(C.hobby({ spent: 50 }, today), null);
+  assert.strictEqual(C.hobby({ spent: 50, since: '2027-01-01' }, today), null);
+  assert.strictEqual(C.hobby({ spent: 50, since: '2026-12-01' }, today).perHour, null);
+});
+
+test('clothes reuse the appliance maths: 150 shoes, 5 wears a week, 2 years', () => {
+  assert.strictEqual(cents(C.appliance({ price: 150, lifeYears: 2, usesPerWeek: 5 }).perUse), 0.29);
+});
