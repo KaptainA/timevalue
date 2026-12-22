@@ -7,29 +7,37 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
-  :root { --ink: #2b2b2b; --paper: #fbf8ef; --line: #d9e4f2; --muted: #6b6b6b; }
+  :root { --ink: #2b2b2b; --paper: #ece6da; --note: #fff4a3; --note2: #d7efff; --note3: #ffd9e6; --muted: #6b6b6b; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0; color: var(--ink);
     font: 20px/1.4 'Patrick Hand', 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive;
-    background: var(--paper) repeating-linear-gradient(transparent 0 31px, var(--line) 31px 32px);
+    background: var(--paper);
   }
   main { max-width: 720px; margin: 0 auto; padding: 16px; }
   h1 { font-size: 2.6em; margin: 8px 0 0; transform: rotate(-1.5deg); }
   .tag { margin: 0 0 20px; color: var(--muted); }
+  /* Sticky notes: flat colour, slight curl shadow, strip of tape on top. */
   .sketch {
-    background: #fff; border: 2px solid var(--ink);
-    border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
-    box-shadow: 3px 4px 0 rgba(0,0,0,.15);
+    position: relative; background: var(--note); border: none; border-radius: 2px 2px 4px 14px / 2px 2px 4px 30px;
+    box-shadow: 0 1px 1px rgba(0,0,0,.12), 4px 8px 12px -6px rgba(0,0,0,.3);
   }
+  .card::before { content: ''; position: absolute; top: -12px; left: 50%; width: 110px; height: 24px;
+    transform: translateX(-50%) rotate(-2deg); background: rgba(255,255,255,.55); box-shadow: 0 1px 2px rgba(0,0,0,.1); }
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
   .tabs button {
     font: inherit; padding: 6px 14px; cursor: pointer; color: var(--ink);
-    background: #fff; border: 2px solid var(--ink);
-    border-radius: 15px 225px 15px 255px / 255px 15px 225px 15px;
+    background: #fffbe0; border: none; border-radius: 2px; box-shadow: 0 2px 4px rgba(0,0,0,.15);
   }
-  .tabs button[aria-selected="true"] { background: #ffe98a; transform: rotate(-1deg); }
-  .card { padding: 18px 20px; margin-bottom: 24px; transform: rotate(.3deg); }
+  .tabs button:nth-child(3n+2) { background: #eaf6ff; }
+  .tabs button:nth-child(3n) { background: #ffeef4; }
+  .tabs button[aria-selected="true"] { background: var(--note); transform: rotate(-2deg) scale(1.08); box-shadow: 2px 4px 8px rgba(0,0,0,.25); }
+  .card { padding: 22px 20px 18px; margin-bottom: 28px; transform: rotate(-.4deg); }
+  #compare { background: var(--note2); transform: rotate(.4deg); }
+  .more { grid-column: 1 / -1; }
+  .more summary { cursor: pointer; color: var(--muted); }
+  .more .grid { margin-top: 8px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 16px; }
   label { display: flex; flex-direction: column; font-size: .9em; }
   .tagbox { margin-top: 10px; }
@@ -48,22 +56,30 @@
     background: #c8f0c8; border: 2px solid var(--ink);
     border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
   }
+    .add { background: #c8f0c8; border: none; border-radius: 2px; box-shadow: 0 2px 4px rgba(0,0,0,.2); }
   .add:disabled { opacity: .4; cursor: default; }
   .legend { display: flex; align-items: center; gap: 8px; font-size: .9em; color: var(--muted); }
   .legend .bar { flex: 1; height: 12px; border: 1.5px solid var(--ink); border-radius: 8px;
     background: linear-gradient(90deg, hsl(220,70%,50%), hsl(290,70%,50%), hsl(360,70%,50%)); }
-  ul#list { list-style: none; padding: 0; }
-  #list li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin: 8px 0; }
-  #list .dot { width: 22px; height: 22px; border-radius: 50% 45% 55% 50%; border: 2px solid var(--ink); flex: none; }
-  #list .name { flex: 1; }
+  /* My list: a board of small notes, each pinned with a pin coloured by cost. */
+  ul#list { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px 16px; }
+  #list li { display: flex; flex-wrap: wrap; align-items: center; align-content: space-between; gap: 4px 2px; padding: 18px 12px 10px; min-height: 130px; }
+  #list li:nth-child(3n+2) { background: var(--note2); transform: rotate(1deg); }
+  #list li:nth-child(3n) { background: var(--note3); transform: rotate(-1deg); }
+  #list .dot { position: absolute; top: -9px; left: 50%; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%;
+    border: 1.5px solid rgba(0,0,0,.45); box-shadow: 1px 3px 3px rgba(0,0,0,.35), inset -3px -3px 4px rgba(0,0,0,.2); }
+  #list .name { order: 3; flex-basis: 100%; }
+  #list .cost { order: 4; flex-basis: 100%; }
+  #list li > button:first-of-type { margin-left: auto; }
+  #list button.cmp { font-size: .75em; border: 1.5px dashed var(--ink); border-radius: 10px; padding: 0 6px; margin-right: 4px; }
   #list .cat { color: var(--muted); font-size: .85em; }
-  #list .cost { font-size: 1.1em; }
-  .editing { outline: 3px dashed #ffd43b; outline-offset: 4px; }
+  #list .cost { font-size: 1.3em; }
+  .editing { outline: 3px dashed var(--ink); outline-offset: 4px; }
   #list button { font: inherit; background: none; border: none; cursor: pointer; font-size: 1.2em; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
   .chip { font: inherit; font-size: .85em; padding: 1px 10px; cursor: pointer; color: var(--ink);
     background: #fff; border: 1.5px dashed var(--ink); border-radius: 12px 4px 12px 4px; }
-  .chip.on { background: #ffe98a; border-style: solid; }
+  .chip.on { background: #ffe066; border-style: solid; }
   #list .tags { display: block; font-size: .8em; color: var(--muted); }
   .empty { color: var(--muted); }
   #working { margin-top: 8px; color: var(--muted); }
@@ -88,6 +104,8 @@
     <button role="tab" data-cat="appliance" aria-selected="false">Appliances</button>
     <button role="tab" data-cat="clothes" aria-selected="false">Clothes &amp; shoes</button>
     <button role="tab" data-cat="hobby" aria-selected="false">Games &amp; hobbies</button>
+    <button role="tab" data-cat="car" aria-selected="false">Cars</button>
+    <button role="tab" data-cat="payback" aria-selected="false">Payback</button>
   </div>
 
   <section class="card sketch">
@@ -107,7 +125,7 @@
   <p id="total" class="total"></p>
   <ul id="list"></ul>
   <section id="compare" class="card sketch" hidden><h3>Side by side</h3><div style="overflow-x:auto"><table id="compareTable"></table></div></section>
-  <p id="empty" class="empty">Nothing yet. Add a few items, then tick two to four of them to compare side by side. (The list clears when you close the page.)</p>
+  <p id="empty" class="empty">Nothing yet. Add a few items, then tick two to four of them to compare side by side. Use ⧉ compare to copy an item, such as your power bill, and try another provider's rates. (The list clears when you close the page.)</p>
 </main>
 
 <script src="calc.js"></script>
@@ -145,6 +163,69 @@
     Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('')}</select></label>`;
   const billParts = (key) => PRESETS[key].fields.map(([n, l, s]) => numField(n, l, '', s)).join('') + periodField(PRESETS[key].period);
 
+  const FUELS = { petrol: 'Petrol', diesel: 'Diesel', hybrid: 'Hybrid', ev: 'Electric (EV)' };
+  // Typical use, approximate: a starting point to change to your own car's figure.
+  const CAR_PRESETS = [['', 'Pick a typical car (optional)'], ['petrol|6', 'Small petrol car, ~6 L/100km'], ['petrol|7.5', 'Medium petrol SUV, ~7.5 L/100km'],
+    ['hybrid|4.8', 'Hybrid SUV, ~4.8 L/100km'], ['diesel|8.5', 'Diesel ute, ~8.5 L/100km'], ['ev|14', 'Small EV, ~14 kWh/100km'],
+    ['ev|16', 'BYD Atto 3, ~16 kWh/100km'], ['ev|15', 'Medium EV SUV, ~15 kWh/100km']];
+  const APPLIANCE_PRESETS = [['', 'Pick a typical appliance (optional)'], ['400', 'Fridge, ~400 kWh a year'], ['300', 'Chest freezer, ~300 kWh a year'],
+    ['250', 'Dishwasher, ~250 kWh a year'], ['150', 'Washing machine, ~150 kWh a year'], ['450', 'Clothes dryer, ~450 kWh a year'],
+    ['150', 'Large TV, ~150 kWh a year'], ['1500', 'Pool pump, ~1,500 kWh a year']];
+  const carParts = (fuel) => fuel === 'ev'
+    ? numField('consumption', 'Energy use (kWh/100km)') + numField('fuelPrice', 'Home charging rate (c/kWh)', '', C) +
+      numField('publicShare', 'Charged at public chargers (%)', 'max="100"') + numField('publicRate', 'Public charger rate (c/kWh)', '', C)
+    : numField('consumption', 'Fuel use (L/100km)') + numField('fuelPrice', 'Fuel price ($ per litre)');
+  const sel = (name, label, opts) => `<label>${label}<select name="${name}">${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>`;
+  // Novated lease boxes appear only when you pick it under "How you pay".
+  const payParts = (pay) => pay !== 'lease' ? '' :
+    numField('salary', 'Yearly salary before tax ($)') + numField('preTax', 'Pre-tax lease payment per pay ($)') +
+    sel('payFreq', 'Paid every', [['fortnight', 'Fortnight'], ['week', 'Week'], ['month', 'Month']]) +
+    numField('termYears', 'Lease term (years)') + numField('residual', 'Residual / balloon ($)') +
+    sel('fbt', 'FBT', [['0', 'EV, FBT exempt'], ['0.15', 'EV, 25% discount'], ['0.2', 'Not exempt (petrol, hybrid, PHEV)']]) +
+    numField('postTax', 'Post-tax payment per pay ($, optional)') + numField('leasePrice', 'Car price (for FBT, $)');
+  // Deals on recurring costs (More options), averaged over 1 or 2 years.
+  const dealFields = () => numField('introPrice', 'Intro price per payment ($)') + numField('introMonths', 'Intro months') +
+    numField('signup', 'Sign-up credit ($)') + numField('bundle', 'Bundle discount per month ($)') +
+    sel('overYears', 'Average deals over', [['1', '1 year'], ['2', '2 years']]);
+  function withDeal(r, d, keys) {
+    const dl = r && Calc.deal(r.perYear, { ...d, credit: d.signup });
+    if (!dl) return r;
+    const out = { ...r, base: r, deal: dl };
+    for (const k of keys) if (typeof r[k] === 'number') out[k] = r[k] * dl.factor;
+    return out;
+  }
+  function dealSteps(r) {
+    const dl = r.deal;
+    if (!dl) return [];
+    const st = [];
+    if (dl.introSaving) st.push(`${n(dl.months)} months at the intro price saves ${money(dl.introSaving)}`);
+    if (dl.credit) st.push(`Sign-up credit saves ${money(dl.credit)}`);
+    if (dl.bundleTotal) st.push(`Bundle discount × ${12 * dl.yrs} months saves ${money(dl.bundleTotal)}`);
+    st.push(`${money(r.base.perYear)} × ${dl.yrs} year${dl.yrs > 1 ? 's' : ''} − savings = ${money(dl.total)}, so ${money(dl.avgYear)} a year on average`,
+      'The results above use this average');
+    return st;
+  }
+  const dealRows = (r) => (r.deal ? [['Without deals, per year', r.base.perYear]] : []);
+
+  const KINDS = { solar: 'Solar', battery: 'Battery', heatpump: 'Heat pump', insulation: 'Insulation', charger: 'EV charger', other: 'Other' };
+  const pbParts = (kind) => (kind === 'solar'
+    ? numField('systemKw', 'System size (kW)') + sel('city', 'Nearest city', Object.keys(Calc.SOLAR_YIELD).map((c) => [c, c])) +
+      numField('selfShare', 'Used at home (%)', 'placeholder="30" max="100"') +
+      numField('selfUsed', 'Or: solar used at home (kWh a year)') + numField('powerRate', 'Power rate (c/kWh)', '', C) +
+      numField('exported', 'Or: solar exported (kWh a year)') + numField('feedIn', 'Feed-in rate (c/kWh)', '', C) +
+      numField('saving', 'Or saving per year ($)')
+    : numField('saving', 'Saving per year ($)'));
+
+  // Power rate from an Electricity bill already in the list, so you only type it once.
+  // shortcut: uses the bill's rate as typed (assumes AUD); convert if bills in other currencies matter.
+  function prefillPower() {
+    const box = form.querySelector('[name=powerRate]') || (form.fuel && form.fuel.value === 'ev' && form.fuelPrice);
+    const bill = items.find((it) => it.inputs.preset === 'electricity' && it.inputs.rate);
+    if (!box || !bill || box.value) return;
+    box.value = bill.inputs.rate;
+    box.parentElement.firstChild.textContent += ` (from ${bill.name})`;
+  }
+
   const n = (v) => Number(v).toLocaleString('en-AU', { maximumFractionDigits: 2 });
   const rate = (v) => (v < 1 ? `${n(v * 100)}c` : money(v)); // bill rates read better in cents
   // Working shown under the results, built from the same numbers as the result.
@@ -165,9 +246,10 @@
       label: 'Subscription', tags: ['Streaming', 'Software', 'Fitness', 'Entertainment'],
       fields: () => nameField('e.g. Netflix') + numField('price', 'Price ($)') + periodField() +
         peopleField('People sharing') + numField('hoursPerWeek', 'Hours used per week'),
+      more: dealFields,
       hint: 'Enter a price',
-      calc: (d) => Calc.subscription(d),
-      rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
+      calc: (d) => withDeal(Calc.subscription(d), d, ['perYear', 'perMonth', 'perDay', 'perPersonYear', 'perHour']),
+      rows: (r) => [...dealRows(r), ['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
         ['Per person, per year', r.perPersonYear], ['Per hour of use', r.perHour]],
       steps: (d, r) => {
         const per = Calc.PERIODS_PER_YEAR[d.period];
@@ -183,9 +265,14 @@
       label: 'Bill', tags: ['Utilities', 'Insurance', 'Transport', 'Fitness'],
       fields: () => nameField('e.g. Electricity') + presetSelect + `<div id="billParts" style="display:contents">${billParts('electricity')}</div>` +
         peopleField('People in household'),
+      more: dealFields,
       hint: 'Fill in the boxes above',
-      calc: (d) => Calc.bill({ ...d, credit: (Number(d.exported) || 0) * (Number(d.feedIn) || 0) }),
-      rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
+      calc: (d) => {
+        const r = withDeal(Calc.bill({ ...d, credit: (Number(d.exported) || 0) * (Number(d.feedIn) || 0) }), d, ['perYear', 'perMonth', 'perDay', 'perPersonDay']);
+        if (r && r.deal && r.dailyChargeYear) r.dailyChargeShare = r.dailyChargeYear / r.perYear;
+        return r;
+      },
+      rows: (r) => [...dealRows(r), ['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
         ['Per person, per day', r.perPersonDay],
         ...(r.dailyChargeYear ? [['Daily charge, per year', `${money(r.dailyChargeYear)} (${Math.round(r.dailyChargeShare * 100)}%)`]] : [])],
       steps: (d, r) => {
@@ -211,19 +298,40 @@
         numField('lifeYears', 'Expected life (years)') +
         `<label>How much you use it<span style="display:flex;gap:8px">
           <input name="usesPerWeek" type="number" inputmode="decimal" min="0" step="any" style="flex:1;min-width:0">
-          <select name="useUnit"><option value="use">uses / week</option><option value="hour">hours / week</option></select></span></label>` +
-        `<label>Bought on (optional)<input name="boughtOn" type="date"></label>`,
+          <select name="useUnit"><option value="use">uses / week</option><option value="hour">hours / week</option></select></span></label>`,
+      more: () => `<label>Bought on<input name="boughtOn" type="date"></label>` + numField('cashback', 'Cashback ($)') +
+        sel('appPreset', 'Typical power use', APPLIANCE_PRESETS) +
+        `<label>Power use<span style="display:flex;gap:8px">
+          <input name="energy" type="number" inputmode="decimal" min="0" step="any" style="flex:1;min-width:0">
+          <select name="energyUnit"><option value="kwh">kWh / year (label)</option><option value="watts">watts</option></select></span></label>` +
+        numField('hoursPerDay', 'Hours on per day (for watts)') + numField('powerRate', 'Power rate (c/kWh)', '', C),
       hint: 'Enter a price and how many years it should last',
-      calc: (d) => { const r = Calc.appliance(d); return r && { ...r, useUnit: d.useUnit }; },
+      calc: (d) => {
+        const r = Calc.appliance(d);
+        if (!r) return null;
+        const run = Calc.runningCost(d.energyUnit === 'watts' ? { watts: d.energy, hoursPerDay: d.hoursPerDay, powerRate: d.powerRate }
+          : { kwhPerYear: d.energy, powerRate: d.powerRate });
+        return { ...r, useUnit: d.useUnit, run, totalPerDay: run ? r.perDay + run.perDay : null };
+      },
       rows: (r) => [['Per year', r.perYear], ['Per month', r.perMonth], ['Per day', r.perDay],
-        [r.useUnit === 'hour' ? 'Per hour of use' : 'Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : [])],
-      steps: (d, r) => ownedSteps(d, r, r.useUnit === 'hour' ? 'hour' : 'use'),
+        [r.useUnit === 'hour' ? 'Per hour of use' : 'Per use', r.perUse], ...(r.perDaySoFar !== null ? [['Per day so far', r.perDaySoFar]] : []),
+        ...(r.run ? [['Running cost per day', r.run.perDay], ['Running cost per year', r.run.perYear], ['Total per day', r.totalPerDay]] : [])],
+      steps: (d, r) => {
+        const st = ownedSteps(d, r, r.useUnit === 'hour' ? 'hour' : 'use');
+        if (r.run) {
+          if (d.energyUnit === 'watts') st.push(`${n(d.energy)} W × ${n(d.hoursPerDay)} hours × 365 ÷ 1,000 = ${n(r.run.kwh)} kWh a year`);
+          st.push(`${n(r.run.kwh)} kWh × ${rate(+d.powerRate)} = ${money(r.run.perYear)} a year to run`,
+            `${money(r.run.perYear)} ÷ 365 = ${money(r.run.perDay)} a day to run`,
+            `${money(r.perDay)} + ${money(r.run.perDay)} = ${money(r.totalPerDay)} a day in total`);
+        }
+        return st;
+      },
     },
     clothes: {
       label: 'Clothes', tags: ['Clothes', 'Shoes', 'Work', 'Fitness'],
       fields: () => nameField('e.g. Running shoes') + numField('price', 'Price ($)') +
-        numField('usesPerWeek', 'Times worn per week') + numField('lifeYears', 'Years you expect to keep it') +
-        `<label>Bought on (optional)<input name="boughtOn" type="date"></label>`,
+        numField('usesPerWeek', 'Times worn per week') + numField('lifeYears', 'Years you expect to keep it'),
+      more: () => `<label>Bought on<input name="boughtOn" type="date"></label>`,
       hint: 'Enter a price and how many years you expect to keep it',
       calc: (d) => Calc.appliance(d),
       rows: (r) => [['Per wear', r.perUse], ['Per day', r.perDay], ['Per year', r.perYear],
@@ -242,13 +350,101 @@
         `${money(r.spent)} ÷ ${n(r.days)} days since you started = ${money(r.perDay)} a day`,
         `${money(r.spent)} ÷ ${n(r.days)} days × 365 = ${money(r.perYear)} a year at this rate`],
     },
+    payback: {
+      label: 'Payback', tags: ['Energy', 'Home'],
+      fields: () => nameField('e.g. Rooftop solar') +
+        sel('kind', 'Type', Object.entries(KINDS)) + numField('cost', 'Up-front cost ($)') + numField('rebate', 'Rebate ($, optional)') +
+        `<div id="pbParts" style="display:contents">${pbParts('solar')}</div>` + numField('lifeYears', 'Expected life (years)'),
+      more: () => `<label>Installed on<input name="boughtOn" type="date"></label>`,
+      hint: 'Enter the cost, the saving per year (or solar figures) and the expected life',
+      calc: (d) => Calc.payback(d),
+      rows: (r) => [['Payback time', `${n(r.years)} years`],
+        ...(r.paidBackOn ? [['Pays back around', r.paidBackOn.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' })]] : []),
+        ['Saving per year', r.savingYear], ['Saving per day', r.savingDay], ['Cost per day over its life', r.perDay], ['Gain over its life', r.lifeGain]],
+      steps: (d, r) => {
+        const z = (v) => +v || 0, st = [];
+        if (z(d.rebate)) st.push(`${money(z(d.cost))} − ${money(z(d.rebate))} rebate = ${money(r.net)}`);
+        if (r.generated) st.push(`${n(d.systemKw)} kW × ${Calc.SOLAR_YIELD[d.city]} kWh a day (typical for ${d.city}) × 365 = ${n(Math.round(r.generated))} kWh a year`,
+          `${n(d.selfShare === '' ? 30 : z(d.selfShare))}% used at home = ${n(Math.round(r.selfUsed))} kWh, the rest exported = ${n(Math.round(r.exported))} kWh`);
+        if (r.fromSolar) st.push(`${n(Math.round(r.selfUsed))} kWh × ${rate(z(d.powerRate))} + ${n(Math.round(r.exported))} kWh × ${rate(z(d.feedIn))} feed-in = ${money(r.savingYear)} saved a year`);
+        st.push(`${money(r.net)} ÷ ${money(r.savingYear)} a year = ${n(r.years)} years to pay back`,
+          `${money(r.savingYear)} × ${n(d.lifeYears)} years − ${money(r.net)} = ${money(r.lifeGain)} over its life`,
+          `${money(r.net)} ÷ (${n(d.lifeYears)} × 365 days) = ${money(r.perDay)} a day over its life`);
+        return st;
+      },
+    },
+    car: {
+      label: 'Car', tags: ['Transport', 'Car'],
+      fields: () => nameField('e.g. BYD Atto 3') +
+        sel('carPreset', 'Typical car', CAR_PRESETS) +
+        `<label>Fuel<select name="fuel">${Object.entries(FUELS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>` +
+        `<div id="carParts" style="display:contents">${carParts('petrol')}</div>` +
+        numField('kmPerYear', 'Km per year') + sel('pay', 'How you pay', [['bought', 'Bought it'], ['lease', 'Novated lease']]) +
+        `<div id="payParts" style="display:contents"></div>`,
+      more: () => numField('rego', 'Rego per year ($)') + numField('insurance', 'Insurance per year ($)') +
+        numField('servicing', 'Servicing per year ($)') + numField('tyres', 'Tyres per year ($)') +
+        numField('price', 'Price paid ($, if bought)') + numField('resale', 'Expected resale ($, if bought)') + numField('years', 'Years you will keep it (if bought)') + numField('cashback', 'Cashback ($, if bought)'),
+      hint: 'Enter km per year and fuel use (and your salary and pre-tax payment if leasing)',
+      calc: (d) => {
+        const lease = d.pay === 'lease' ? Calc.novatedLease({ ...d, price: d.leasePrice, fbtRate: d.fbt }) : null;
+        if (d.pay === 'lease' && !lease) return null;
+        const r = Calc.car({ ...d, leaseYear: lease ? lease.realYear : undefined });
+        // ATO's shortcut rate for home EV charging, for comparing with reimbursements and claims.
+        return r && { ...r, lease, atoYear: d.fuel === 'ev' ? +d.kmPerYear * 0.042 : null };
+      },
+      rows: (r) => [['Per km', r.perKm], ['Running cost per km', r.runningPerKm], ['Per day', r.perDay], ['Per month', r.perMonth], ['Per year', r.perYear],
+        ['Fuel or charging per year', r.runningYear], ...(r.atoYear ? [['ATO 4.2c/km home charging rate, per year', r.atoYear]] : []), ...(r.fixedYear ? [['Yearly costs', r.fixedYear]] : []),
+        ...(r.ownYear && !r.lease ? [['Ownership per year', r.ownYear]] : []),
+        ...(r.lease ? [['Lease payments per year', r.lease.preYear + r.lease.postYear], ['Tax saved per year', r.lease.taxSaved],
+          ['Lease after tax per year', r.lease.realYear], ...(r.lease.residual ? [['Residual at end', r.lease.residual]] : []),
+          ...(r.lease.totalToOwn !== null ? [[`Total to own after ${n(r.lease.term)} years`, r.lease.totalToOwn]] : [])] : [])],
+      steps: (d, r) => {
+        const z = (v) => +v || 0, ev = d.fuel === 'ev', unit = ev ? 'kWh' : 'L', st = [];
+        if (ev && z(d.publicShare)) st.push(`${rate(z(d.fuelPrice))} home × ${n(100 - z(d.publicShare))}% + ${rate(z(d.publicRate))} public × ${n(z(d.publicShare))}% = ${rate(r.energyPrice)} per kWh`);
+        if (r.runningYear) st.push(`${n(d.kmPerYear)} km ÷ 100 × ${n(d.consumption)} ${unit} × ${ev ? rate(r.energyPrice) : money(r.energyPrice)} = ${money(r.runningYear)} a year in ${ev ? 'charging' : 'fuel'}`);
+        if (r.atoYear) st.push(`For reference: ${n(d.kmPerYear)} km × 4.2c (ATO home charging rate) = ${money(r.atoYear)} a year`);
+        if (r.fixedYear) st.push(`${['rego', 'insurance', 'servicing', 'tyres'].filter((k) => z(d[k])).map((k) => `${money(z(d[k]))} ${k}`).join(' + ')} = ${money(r.fixedYear)} a year`);
+        const L = r.lease;
+        if (L) {
+          const pays = { week: 52, fortnight: 26, month: 12 }[d.payFreq];
+          st.push(`${money(z(d.preTax))} pre-tax × ${pays} pays = ${money(L.preYear)} a year`);
+          if (L.postYear) st.push(z(d.postTax) ? `${money(z(d.postTax))} post-tax × ${pays} pays = ${money(L.postYear)} a year`
+            : `${n(z(d.fbt) * 100)}% × ${money(z(d.leasePrice))} car price = ${money(L.postYear)} a year post-tax to cancel FBT (estimate)`);
+          st.push(`Tax and Medicare on ${money(z(d.salary))} − tax on ${money(z(d.salary) - L.preYear)} = ${money(L.taxSaved)} saved a year (2026-27 rates)`,
+            `${money(L.preYear + L.postYear)} − ${money(L.taxSaved)} = ${money(L.realYear)} a year after tax`);
+          if (L.totalToOwn !== null) st.push(`${money(L.realYear)} × ${n(L.term)} years + ${money(L.residual)} residual = ${money(L.totalToOwn)} to own it`);
+        } else if (r.ownYear) st.push(`(${money(z(d.price))} − ${money(z(d.resale))} resale) ÷ ${n(d.years)} years = ${money(r.ownYear)} a year`);
+        st.push(`${[r.runningYear, r.fixedYear, r.ownYear].filter(Boolean).map(money).join(' + ')} = ${money(r.perYear)} a year`,
+          `${money(r.perYear)} ÷ ${n(d.kmPerYear)} km = ${money(r.perKm)} per km`,
+          `${money(r.perYear)} ÷ 365 = ${money(r.perDay)} a day`);
+        return st;
+      },
+    },
   };
   // Currency: you type the rate, so it works offline. Rates are remembered until the page closes.
   const CURRENCIES = ['AUD', 'USD', 'EUR', 'GBP', 'NZD', 'JPY', 'CAD', 'SGD'];
-  const MONEY = ['price', 'amount', 'fixed', 'spent', 'dailyCharge', 'rate', 'feedIn'];
+  const MONEY = ['price', 'amount', 'fixed', 'spent', 'dailyCharge', 'rate', 'feedIn', 'fuelPrice', 'publicRate', 'rego', 'insurance', 'servicing', 'tyres', 'resale', 'powerRate', 'salary', 'preTax', 'postTax', 'residual', 'leasePrice', 'introPrice', 'signup', 'bundle', 'cashback', 'cost', 'rebate', 'saving'];
   const fxRates = {};
   const currencyRow = () => `<label>Currency<select name="currency">${CURRENCIES.map((c) => `<option>${c}</option>`).join('')}</select></label>
-    <label id="fxBox" hidden><span id="fxLabel"></span><input name="fx" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1.55"></label>`;
+    <label id="fxBox" hidden><span id="fxLabel"></span><span style="display:flex;gap:8px"><input name="fx" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1.55" style="flex:1;min-width:0">
+      <button type="button" id="fxGet" class="chip">Get today's rate</button></span><small id="fxNote"></small></label>`;
+  // One-off live rate (free, no key). Offline or blocked: you type the rate as before.
+  async function getRate() {
+    const cur = form.currency.value, note = $('fxNote');
+    note.textContent = 'Checking…';
+    try {
+      const res = await fetch(`https://api.frankfurter.dev/v2/rate/${cur.toLowerCase()}/aud`);
+      if (!res.ok) throw new Error(res.status);
+      const j = await res.json();
+      const r = Number(j.rate ?? (j.rates && j.rates.AUD));
+      if (!(r > 0)) throw new Error('no rate');
+      form.fx.value = fxRates[cur] = String(Math.round(r * 10000) / 10000);
+      note.textContent = `Rate from Frankfurter${j.date ? ', ' + j.date : ''}`;
+      update();
+    } catch (err) {
+      note.textContent = "Couldn't get a rate right now. Type it in instead.";
+    }
+  }
   function syncFx() {
     const cur = form.currency.value;
     $('fxBox').hidden = cur === 'AUD';
@@ -256,13 +452,12 @@
     form.fx.value = fxRates[cur] || '';
   }
 
-  const ALL_TAGS = ['Streaming', 'Software', 'Fitness', 'Utilities', 'Insurance', 'Transport', 'Kitchen', 'Laundry', 'Entertainment', 'Clothes', 'Games'];
 
   const $ = (id) => document.getElementById(id);
   const form = $('form'), out = $('out'), hint = $('hint'), addBtn = $('add');
   const listEl = $('list'), emptyEl = $('empty'), filterEl = $('filter');
   const tagInput = $('tagInput'), tagChips = $('tagChips'), tagSuggest = $('tagSuggest');
-  let cat = 'subscription', current = null, formTags = [], activeTag = null, editing = null;
+  let cat = 'subscription', current = null, formTags = [], activeTag = null, editing = null, copyFrom = null;
   const picked = new Set(); // items ticked for compare
   const items = [];
 
@@ -271,9 +466,10 @@
   function setCat(c) {
     cat = c;
     document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.cat === c));
-    form.innerHTML = CATS[c].fields() + currencyRow();
+    form.innerHTML = CATS[c].fields() + `<details class="more"><summary>More options</summary><div class="grid">${CATS[c].more ? CATS[c].more() : ''}${currencyRow()}</div></details>`;
     const date = form.querySelector('[type=date]');
     if (date) date.max = new Date().toISOString().slice(0, 10);
+    prefillPower();
     renderTags();
     update();
   }
@@ -290,6 +486,10 @@
         d[k] *= fx;
       }
     }
+    if (+d.cashback > 0 && +d.price > 0) {
+      d.fxSteps.push(`${money(+d.price)} − ${money(+d.cashback)} cashback = ${money(d.price - d.cashback)} price`);
+      d.price -= d.cashback;
+    }
     return d;
   }
 
@@ -301,7 +501,7 @@
     out.replaceChildren();
     if (current) for (const [k, v] of CATS[cat].rows(current)) out.append(el('dt', '', k), el('dd', '', typeof v === 'string' ? v : money(v)));
     $('working').hidden = !current;
-    $('steps').replaceChildren(...(current ? [...d.fxSteps, ...CATS[cat].steps(d, current)] : []).map((t) => el('li', '', t)));
+    $('steps').replaceChildren(...(current ? [...d.fxSteps, ...CATS[cat].steps(d, current.base || current), ...dealSteps(current)] : []).map((t) => el('li', '', t)));
     hint.textContent = futureDate ? "Date can't be in the future" : d.needFx ? `Enter the ${d.currency} to AUD exchange rate` : current ? '' : CATS[cat].hint;
     if (current) current.name = (d.name || '').trim() || (d.preset ? PRESETS[d.preset].label : 'Unnamed item');
     addBtn.disabled = !current;
@@ -319,7 +519,7 @@
       b.addEventListener('click', () => { formTags = formTags.filter((x) => x !== t); renderTags(); });
       return b;
     }));
-    const order = [...CATS[cat].tags, ...ALL_TAGS.filter((t) => !CATS[cat].tags.includes(t)), ...Calc.allTags(items)];
+    const order = [...CATS[cat].tags, ...Calc.allTags(items)];
     const left = Calc.allTags(order.map((t) => ({ tags: [t] })))
       .sort((a, b) => order.indexOf(a) - order.indexOf(b))
       .filter((t) => !formTags.some((x) => x.toLowerCase() === t.toLowerCase()));
@@ -350,12 +550,14 @@
       const name = el('span', 'name', it.name + ' ');
       name.append(el('span', 'cat', it.cat));
       if (it.tags.length) name.append(el('span', 'tags', it.tags.join(' · ')));
+      const copy = el('button', 'cmp', '⧉ compare'); copy.setAttribute('aria-label', 'Copy ' + it.name + ' to compare'); copy.title = 'Copy to compare another plan';
+      copy.addEventListener('click', () => { stopEdit(); startEdit(it, true); });
       const edit = el('button', '', '✎'); edit.setAttribute('aria-label', 'Edit ' + it.name);
-      edit.addEventListener('click', () => startEdit(it));
+      edit.addEventListener('click', () => { stopEdit(); startEdit(it); });
       if (it === editing) li.classList.add('editing');
       const del = el('button', '', '✕'); del.setAttribute('aria-label', 'Remove ' + it.name);
       del.addEventListener('click', () => { if (it === editing) stopEdit(); items.splice(items.indexOf(it), 1); picked.delete(it); render(); renderTags(); });
-      li.append(tick, dot, name, el('span', 'cost', money(it.perDay) + ' / day'), edit, del);
+      li.append(tick, dot, name, el('span', 'cost', money(it.perDay) + ' / day'), copy, edit, del);
       return li;
     }));
     emptyEl.hidden = items.length > 0;
@@ -377,17 +579,28 @@
       vals.forEach((v) => tr.append(el('td', v !== null && v === low && vals.filter((x) => x !== null).length > 1 ? 'low' : '', money(v))));
       return tr;
     });
-    $('compareTable').replaceChildren(head, ...body);
+    const extra = el('tr'); extra.append(el('td', '', 'Extra a year vs lowest'));
+    cols.forEach((it) => extra.append(el('td', '', it === cols[0] ? '—' : money((it.perDay - cols[0].perDay) * 365))));
+    $('compareTable').replaceChildren(head, ...body, extra);
   }
 
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setCat(b.dataset.cat)));
   form.addEventListener('input', (e) => {
     if (e.target.name === 'preset') $('billParts').innerHTML = billParts(e.target.value);
+    if (e.target.name === 'kind') { $('pbParts').innerHTML = pbParts(e.target.value); prefillPower(); }
+    if (e.target.name === 'pay') $('payParts').innerHTML = payParts(e.target.value);
+    if (e.target.name === 'carPreset' && e.target.value) {
+      const [fuel, use] = e.target.value.split('|');
+      form.fuel.value = fuel; $('carParts').innerHTML = carParts(fuel); prefillPower(); form.consumption.value = use;
+    }
+    if (e.target.name === 'appPreset' && e.target.value) { form.energy.value = e.target.value; form.energyUnit.value = 'kwh'; }
+    if (e.target.name === 'fuel') { $('carParts').innerHTML = carParts(e.target.value); prefillPower(); }
     if (e.target.name === 'currency') syncFx();
     if (e.target.name === 'fx') fxRates[form.currency.value] = e.target.value;
     update();
   });
   form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('click', (e) => { if (e.target.id === 'fxGet') getRate(); });
   tagInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(tagInput.value); tagInput.value = ''; }
   });
@@ -395,28 +608,35 @@
   // What you typed, so an item can be opened again to edit and recalculate.
   const snapshot = () => Object.fromEntries([...form.elements].filter((i) => i.name).map((i) => [i.name, i.value]));
 
-  function startEdit(it) {
+  // copy = start a new item from this one, e.g. your bill's usage with another provider's rates.
+  function startEdit(it, copy = false) {
     setCat(it.catKey);
     const snap = it.inputs;
     if (snap.preset) { form.preset.value = snap.preset; $('billParts').innerHTML = billParts(snap.preset); }
+    if (snap.kind) { form.kind.value = snap.kind; $('pbParts').innerHTML = pbParts(snap.kind); }
+    if (snap.fuel) { form.fuel.value = snap.fuel; $('carParts').innerHTML = carParts(snap.fuel); $('payParts').innerHTML = payParts(snap.pay); }
     for (const [k, v] of Object.entries(snap)) if (form.elements[k]) form.elements[k].value = v;
     $('fxBox').hidden = snap.currency === 'AUD';
+    const more = form.querySelector('.more');
+    more.open = snap.currency !== 'AUD' || [...more.querySelectorAll('input')].some((i) => i.value && i.name !== 'powerRate');
     $('fxLabel').textContent = `1 ${snap.currency} = how many AUD?`;
     formTags = [...it.tags];
-    editing = it;
-    addBtn.textContent = 'Save changes'; $('cancel').hidden = false;
+    if (copy) { form.elements.name.value = `${it.name} (other plan)`; copyFrom = it; addBtn.textContent = '+ Add and compare'; }
+    else { editing = it; addBtn.textContent = 'Save changes'; }
+    $('cancel').hidden = false;
     renderTags(); update(); render();
     form.scrollIntoView({ behavior: 'smooth' });
   }
   function stopEdit() {
-    editing = null; addBtn.textContent = '+ Add to my list'; $('cancel').hidden = true;
+    editing = null; copyFrom = null; addBtn.textContent = '+ Add to my list'; $('cancel').hidden = true;
   }
 
   addBtn.addEventListener('click', () => {
     if (!current) return;
-    const item = { name: current.name, cat: CATS[cat].label, catKey: cat, perDay: current.perDay, tags: [...formTags],
+    const item = { name: current.name, cat: CATS[cat].label, catKey: cat, perDay: current.totalPerDay || current.perDay, tags: [...formTags],
       rows: CATS[cat].rows(current), inputs: snapshot() };
     editing ? Object.assign(editing, item) : items.push(item);
+    if (copyFrom) for (const x of [copyFrom, item]) if (picked.size < 4) picked.add(x);
     formTags = [];
     stopEdit(); render(); renderTags();
   });
