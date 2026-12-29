@@ -38,6 +38,8 @@
   .more { grid-column: 1 / -1; }
   .more summary { cursor: pointer; color: var(--muted); }
   .more .grid { margin-top: 8px; }
+  #fxBox { grid-column: 1 / -1; }
+  #fxBox p { margin: 8px 0 0; font-size: .85em; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 16px; }
   label { display: flex; flex-direction: column; font-size: .9em; }
   .tagbox { margin-top: 10px; }
@@ -421,35 +423,42 @@
       },
     },
   };
-  // Currency: you type the rate, so it works offline. Rates are remembered until the page closes.
+  // Currency: picking one looks up today's rate. You can always type your own, so it still works offline. Rates are remembered until the page closes.
   const CURRENCIES = ['AUD', 'USD', 'EUR', 'GBP', 'NZD', 'JPY', 'CAD', 'SGD'];
   const MONEY = ['price', 'amount', 'fixed', 'spent', 'dailyCharge', 'rate', 'feedIn', 'fuelPrice', 'publicRate', 'rego', 'insurance', 'servicing', 'tyres', 'resale', 'powerRate', 'salary', 'preTax', 'postTax', 'residual', 'leasePrice', 'introPrice', 'signup', 'bundle', 'cashback', 'cost', 'rebate', 'saving'];
-  const fxRates = {};
+  const fxRates = {}; // currency -> { value, note }
   const currencyRow = () => `<label>Currency<select name="currency">${CURRENCIES.map((c) => `<option>${c}</option>`).join('')}</select></label>
-    <label id="fxBox" hidden><span id="fxLabel"></span><span style="display:flex;gap:8px"><input name="fx" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1.55" style="flex:1;min-width:0">
-      <button type="button" id="fxGet" class="chip">Get today's rate</button></span><small id="fxNote"></small></label>`;
-  // One-off live rate (free, no key). Offline or blocked: you type the rate as before.
+    <div id="fxBox" hidden>
+      <label><span id="fxLabel"></span><input name="fx" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 1.55"></label>
+      <p><span id="fxNote" role="status"></span> <button type="button" id="fxGet" class="chip">Refresh rate</button></p>
+      <p><b>Where does this rate come from?</b> <a href="https://frankfurter.dev" target="_blank" rel="noopener">Frankfurter</a>, a free service that blends published rates from central banks and other official sources. It's a guide: your bank or card may use a different rate or add a fee. You can type your own rate instead.</p>
+    </div>`;
+  // Free live rate, no key. Only the currency code is sent.
   async function getRate() {
-    const cur = form.currency.value, note = $('fxNote');
-    note.textContent = 'Checking…';
+    const cur = form.currency.value, box = form.fx, before = box.value;
+    $('fxNote').textContent = "Getting today's rate…";
+    let got = null;
     try {
-      const res = await fetch(`https://api.frankfurter.dev/v2/rate/${cur.toLowerCase()}/aud`);
+      const res = await fetch(`https://api.frankfurter.dev/v2/rate/${cur.toLowerCase()}/aud`, { signal: AbortSignal.timeout(10000) });
       if (!res.ok) throw new Error(res.status);
       const j = await res.json();
-      const r = Number(j.rate ?? (j.rates && j.rates.AUD));
+      const r = Number(j.rate);
       if (!(r > 0)) throw new Error('no rate');
-      form.fx.value = fxRates[cur] = String(Math.round(r * 10000) / 10000);
-      note.textContent = `Rate from Frankfurter${j.date ? ', ' + j.date : ''}`;
-      update();
-    } catch (err) {
-      note.textContent = "Couldn't get a rate right now. Type it in instead.";
-    }
+      got = { value: String(Number(r.toPrecision(5))), note: j.date ? `Rate dated ${j.date}.` : "Today's rate." };
+    } catch (err) { /* offline or blocked: got stays null and you type the rate */ }
+    // You may have switched tab or currency, or typed a rate, while it was loading.
+    if (form.fx !== box || form.currency.value !== cur || box.value !== before) return;
+    if (got) { fxRates[cur] = got; box.value = got.value; }
+    $('fxNote').textContent = got ? got.note : before ? "Couldn't get a new rate. Keeping this one." : "Couldn't get a rate right now. Type it in instead.";
+    update();
   }
   function syncFx() {
-    const cur = form.currency.value;
+    const cur = form.currency.value, saved = fxRates[cur];
     $('fxBox').hidden = cur === 'AUD';
     $('fxLabel').textContent = `1 ${cur} = how many AUD?`;
-    form.fx.value = fxRates[cur] || '';
+    form.fx.value = saved ? saved.value : '';
+    $('fxNote').textContent = saved ? saved.note : '';
+    if (cur !== 'AUD' && !saved) getRate();
   }
 
 
@@ -596,7 +605,12 @@
     if (e.target.name === 'appPreset' && e.target.value) { form.energy.value = e.target.value; form.energyUnit.value = 'kwh'; }
     if (e.target.name === 'fuel') { $('carParts').innerHTML = carParts(e.target.value); prefillPower(); }
     if (e.target.name === 'currency') syncFx();
-    if (e.target.name === 'fx') fxRates[form.currency.value] = e.target.value;
+    if (e.target.name === 'fx') {
+      const value = e.target.value;
+      if (value) fxRates[form.currency.value] = { value, note: 'Your own rate.' };
+      else delete fxRates[form.currency.value];
+      $('fxNote').textContent = value ? 'Your own rate.' : '';
+    }
     update();
   });
   form.addEventListener('submit', (e) => e.preventDefault());
@@ -620,6 +634,7 @@
     const more = form.querySelector('.more');
     more.open = snap.currency !== 'AUD' || [...more.querySelectorAll('input')].some((i) => i.value && i.name !== 'powerRate');
     $('fxLabel').textContent = `1 ${snap.currency} = how many AUD?`;
+    $('fxNote').textContent = 'Rate saved with this item.';
     formTags = [...it.tags];
     if (copy) { form.elements.name.value = `${it.name} (other plan)`; copyFrom = it; addBtn.textContent = '+ Add and compare'; }
     else { editing = it; addBtn.textContent = 'Save changes'; }

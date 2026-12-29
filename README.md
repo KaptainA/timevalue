@@ -14,4 +14,4 @@ V1 covers subscriptions, bills and services, and appliances. V2 adds clothes, ga
 - `node --test` runs the formula checks in `calc.test.js`.
 - `sh build-portable.sh` rebuilds `timevalue-portable.html` after you change `index.html` or `calc.js`.
 
-Nothing is saved: the list clears when you close the page. The only internet lookup is the optional "Get today's rate" button, which asks [Frankfurter](https://frankfurter.dev) for one exchange rate.
+Nothing is saved: the list clears when you close the page. The only internet lookup is the exchange rate: when you pick a currency other than AUD, the page asks [Frankfurter](https://frankfurter.dev) for today's rate. Only the currency code is sent. Offline, you type the rate yourself.
